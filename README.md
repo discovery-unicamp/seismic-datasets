@@ -32,8 +32,8 @@ seismic-datasets/
 │   └── tasks/
 │       ├── classification/
 │       │   └── landmass1/
-│               ├── process.py
-│               ├── README.md
+│       │       ├── process.py
+│       │       ├── README.md
 │       │       ├── original_data/
 │       │       │   └── LANDMASS1/
 │       │       └── processed_data/
@@ -49,8 +49,8 @@ seismic-datasets/
 │       │                   └── label/
 │       ├── facies_segmentation/
 │       │   └── aicrowd_seamai/
-│               ├── process.py
-│               ├── README.md
+│       │       ├── process.py
+│       │       ├── README.md
 │       │       ├── figures/
 │       │       │   └── partition_method_end/
 │       │       ├── original_data/
@@ -69,8 +69,8 @@ seismic-datasets/
 │       │                   └── label/
 │       ├── fault_segmentation/
 │       │   └── thebe/
-│               ├── process.py
-│               ├── README.md
+│       │       ├── process.py
+│       │       ├── README.md
 │       │       ├── figures/
 │       │       │   └── partition_method_predefined/
 │       │       ├── original_data/
