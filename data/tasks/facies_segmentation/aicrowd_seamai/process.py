@@ -26,19 +26,26 @@ class DataSplitter:
         Splits the data based on the chosen partition method.
     """
 
-    def __init__(self, val_ratio=0.1, test_ratio=0.2):
+    def __init__(self, val_ratio=0.1, test_ratio=0.2, step=1):
         """
         Initializes the DataSplitter with validation and test ratios.
 
         Parameters
         ----------
-        val_ratio : float, optional, default=0.1
-            The ratio of the dataset to use for the validation set.
-        test_ratio : float, optional, default=0.2
-            The ratio of the dataset to use for the test set.
+        val_ratio : float or int, optional, default=0.1
+            The ratio of the dataset to use for the validation set. If an 
+            integer is provided, it is treated as the number of samples.
+        test_ratio : float or int, optional, default=0.2
+            The ratio of the dataset to use for the test set. If an
+            integer is provided, it is treated as the number of samples.
         """
         self.val_ratio = val_ratio
         self.test_ratio = test_ratio
+        self.step = step
+        
+        assert isinstance(self.val_ratio, (float, int))
+        assert isinstance(self.test_ratio, (float, int))
+        
 
     def partition_end_split(self, data, label):
         """
@@ -65,14 +72,22 @@ class DataSplitter:
         indices = np.arange(total_samples)
 
         # Test is the last portion
-        test_size = int(total_samples * self.test_ratio)
-        test_indices = indices[-test_size:]
+        if isinstance(self.test_ratio, float):
+            test_size = int(total_samples * self.test_ratio)
+        else:
+            test_size = self.test_ratio
+        
+        test_indices = indices[-test_size::self.step]
         remaining_indices = indices[:-test_size]
 
         # Validation is the last portion of the remaining data
-        val_size = int(len(remaining_indices) * self.val_ratio)
-        val_indices = remaining_indices[-val_size:]
-        train_indices = remaining_indices[:-val_size]
+        if isinstance(self.val_ratio, float):
+            val_size = int(len(remaining_indices) * self.val_ratio)
+        else:
+            val_size = self.val_ratio
+            
+        val_indices = remaining_indices[-val_size::self.step]
+        train_indices = remaining_indices[:-val_size:self.step]
 
         train_data, train_label = data[train_indices], label[train_indices]
         val_data, val_label = data[val_indices], label[val_indices]
@@ -314,11 +329,25 @@ def main():
         help="Partitioning method. Options: ['end'].",
     )
     parser.add_argument(
-        "--val_ratio", type=float, default=0.1, help="Validation set ratio."
+        "--val_ratio",
+        type=lambda x: float(x) if '.' in x else int(x),
+        default=0.1,
+        help="Validation set samples (float for ratio or int for number of samples)."
     )
-    parser.add_argument("--test_ratio", type=float, default=0.2, help="Test set ratio.")
+    parser.add_argument(
+        "--test_ratio",
+        type=lambda x: float(x) if '.' in x else int(x),
+        default=0.2,
+        help="Test set samples (float for ratio or int for number of samples)."
+    )
     parser.add_argument(
         "--seed", type=int, default=42, help="Random seed for reproducibility."
+    )
+    parser.add_argument(
+        "--step",
+        type=int,
+        default=1,
+        help="Step size for slicing data"
     )
     parser.add_argument(
         "--figures_output_dir",
@@ -333,16 +362,30 @@ def main():
     # Set seed
     np.random.seed(args.seed)
     
+    # ----- Quick checks on arguments -----
+
+    # Create output directory based on partition method
+    partition_name = f"partition_method_{args.partition_method}"
+    output_dir = Path(args.output_dir) / partition_name
+    try:
+        output_dir.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        raise FileExistsError(
+            f"Output directory {output_dir} already exists. Please remove it or choose a different directory."
+        )    
+
     ############################################################################
     # 1. Data load
     ############################################################################
     print("Loading data files...")
-    
+
     # Load data and labels
     original_data_dir = Path(args.data_dir)
     data = load_data(original_data_dir / "data_train.npy")
     label = load_data(original_data_dir / "labels_train.npy")
     label = remap_labels(label)
+
+    print(f"Original data shape: {data.shape}, label shape: {label.shape}")
 
     # Permute for fast access
     permute = (2, 0, 1)  # From Z, X, Y to Y, Z, X
@@ -364,7 +407,7 @@ def main():
     stats["split_all"] = get_statistics(data, label)
 
     # Initialize DataSplitter with user input partition strategy
-    splitter = DataSplitter(val_ratio=args.val_ratio, test_ratio=args.test_ratio)
+    splitter = DataSplitter(val_ratio=args.val_ratio, test_ratio=args.test_ratio, step=args.step)
     split_data = splitter.partition(data, label, method=args.partition_method)
 
     ############################################################################
@@ -372,10 +415,7 @@ def main():
     ############################################################################
     print("Saving processed data and statistics...")
 
-    # Create output directory based on partition method
-    partition_name = f"partition_method_{args.partition_method}"
-    output_dir = Path(args.output_dir) / partition_name
-    output_dir.mkdir(parents=True, exist_ok=True)
+
 
     # Loop over each split, calculate statistics, save data and generate plots
     for split, (d, l) in split_data.items():
