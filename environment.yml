@@ -18,4 +18,5 @@ dependencies:
   - zarr=3.0.10
   - pip:
     - kaleido==0.2.1
-    - minerva-ml>=0.3.7
+    - minerva-ml
+    - einops>=0.8.1
