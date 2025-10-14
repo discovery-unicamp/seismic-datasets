@@ -173,6 +173,17 @@ def main():
 
     print(f"Using arguments: {args}")
     
+    # ----- Quick checks on arguments -----
+    
+    # Specify output directory based on partition method
+    partition_name = f"partition_method_{args.partition_method}"
+    output_dir = Path(args.output_dir) / partition_name
+    try:
+        output_dir.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        raise FileExistsError(
+            f"Output directory {output_dir} already exists. Please remove it or choose a different directory."
+        )
     
     ############################################################################
     # 1. Data load
@@ -215,12 +226,8 @@ def main():
     else:
         raise ValueError(f"Unsupported partition method: {args.partition_method}")
     
-    # Specify output directory based on partition method
-    partition_name = f"partition_method_{args.partition_method}"
-    output_dir = Path(args.output_dir) / partition_name
-    output_dir.mkdir(parents=True, exist_ok=True)
 
-
+    
     ############################################################################
     # 3. Save processed data and statistics
     ############################################################################
