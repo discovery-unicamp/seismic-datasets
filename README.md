@@ -179,13 +179,17 @@ To process a dataset, follow these steps:
 
 ### Summary
 
-| Dataset    | Task           | Partition Methods Implemented | Readme                                                                                          |
-|------------|----------------|------------------------------|-------------------------------------------------------------------------------------------------|
-| LANDMASS1  | Classification | Random                       | [data/tasks/classification/landmass1/README.md](data/tasks/classification/landmass1/README.md)  |
-| SEAM-AI    | Segmentation   | [End](https://arxiv.org/html/2408.12396v1)                 | [data/tasks/facies_segmentation/aicrowd_seamai/README.md](data/tasks/facies_segmentation/aicrowd_seamai/README.md) |
-| Thebe      | Segmentation   | Predefined                   | [data/tasks/fault_segmentation/thebe/README.md](data/tasks/fault_segmentation/thebe/README.md)  |
-| Parihaka   | Regression     | Predefined                   | [data/tasks/regression/parihaka_n_S1_attributes/README.md](data/tasks/regression/parihaka_n_S1_attributes/README.md) |
-| TGS        | Segmentation   | Random                       | [data/tasks/salt_body_segmentation/tgs/README.md](data/tasks/salt_body_segmentation/tgs/README.md) |
+### Dataset Summary
+
+| Dataset    | Task           | Partition Method(s)           | Readme                                                                                          | Usage Example |
+|------------|----------------|------------------------------|-------------------------------------------------------------------------------------------------|--------------|
+| LANDMASS1  | Classification | Random                       | [data/tasks/classification/landmass1/README.md](data/tasks/classification/landmass1/README.md)  | See [Example Code](#landmass1) |
+| SEAM-AI    | Segmentation   | [End](https://arxiv.org/html/2408.12396v1) | [data/tasks/facies_segmentation/aicrowd_seamai/README.md](data/tasks/facies_segmentation/aicrowd_seamai/README.md) | See [Example Code](#aicrowd-seam-ai) |
+| Thebe      | Segmentation   | Predefined                   | [data/tasks/fault_segmentation/thebe/README.md](data/tasks/fault_segmentation/thebe/README.md)  | See [Example Code](#thebe) |
+| Parihaka   | Regression     | Predefined                   | [data/tasks/regression/parihaka_n_S1_attributes/README.md](data/tasks/regression/parihaka_n_S1_attributes/README.md) | See [Example Code](#seam-ai-for-regression) |
+| TGS        | Segmentation   | Random                       | [data/tasks/salt_body_segmentation/tgs/README.md](data/tasks/salt_body_segmentation/tgs/README.md) | See [Example Code](#tgs) |
+
+For usage instructions and code examples, refer to the "Example Code" section under each dataset below.
 
 
 ## Processed Dataset Details and Usage
@@ -193,7 +197,7 @@ To process a dataset, follow these steps:
 We provide a quick overview of each dataset and how to construct a torch dataset for each of them. We rely on `minerva` library to read the data. You may install it via pip:
 
 ```bash
-pip install minerva-ml>=0.3.9
+pip install minerva-ml
 ```
 
 Check the minerva documentation for more details [here](https://discovery-unicamp.github.io/Minerva/index.html).
