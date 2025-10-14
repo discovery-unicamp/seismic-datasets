@@ -3,6 +3,19 @@
 This repository contains a collection of scripts used to process and generate seismic datasets for various tasks such as classification and segmentation, used for training and evaluating foundational models in geophysics. The datasets are organized in a structured format, making it easy to load, preprocess, and utilize them for training machine learning models.
 
 
+## Table of Contents
+
+- [Available Datasets and Tasks](#available-datasets-and-tasks)
+- [Repository Structure](#repository-structure)
+- [Processing Datasets](#processing-datasets)
+- [Processed Dataset Details and Usage](#processed-dataset-details-and-usage)
+   - [LANDMASS1](#landmass1)
+   - [AICrowd SEAM-AI](#aicrowd-seam-ai)
+   - [Thebe](#thebe)
+   - [TGS](#tgs)
+   - [SEAM-AI for Regression](#seam-ai-for-regression)
+- [Contributing](#contributing)
+
 ## Available Datasets and Tasks
 
 Currently we have 7 different datasets for 5 different tasks:
