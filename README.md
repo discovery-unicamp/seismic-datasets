@@ -6,8 +6,12 @@ This repository contains a collection of scripts used to process and generate se
 ## Table of Contents
 
 - [Available Datasets and Tasks](#available-datasets-and-tasks)
-- [Repository Structure](#repository-structure)
+   - [Repository Structure](#repository-structure)
+   - [Conventions](#conventions)
 - [Processing Datasets](#processing-datasets)
+   - [Requirements](#requirements)
+   - [Processing Steps](#processing-steps)
+   - [Summary](#summary)
 - [Processed Dataset Details and Usage](#processed-dataset-details-and-usage)
    - [LANDMASS1](#landmass1)
    - [AICrowd SEAM-AI](#aicrowd-seam-ai)
