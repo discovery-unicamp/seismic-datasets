@@ -306,7 +306,12 @@ def main():
     stats = {}
 
     output_dir = Path(args.output_dir) / partition_method
-    output_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        output_dir.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        raise FileExistsError(
+            f"Output directory {output_dir} already exists. Please remove it or choose a different directory."
+        )
 
     # This dataset has predefined splits, thus we just use them.
     for split in ["train", "val", "test"]:
