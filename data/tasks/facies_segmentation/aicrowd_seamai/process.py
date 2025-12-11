@@ -289,8 +289,8 @@ def save_split_data(path, split_name, data, label):
     label_dir.mkdir(parents=True, exist_ok=True)
     print(f"Saving {split_name} data to {split_dir}...", end=" ", flush=True)
     for i in range(data.shape[0]):
-        np.save(data_dir / f"il_{i:03d}.npy", data[i])
-        np.save(label_dir / f"il_{i:03d}.npy", label[i])
+        np.save(data_dir / f"xl_{i:03d}.npy", data[i])
+        np.save(label_dir / f"xl_{i:03d}.npy", label[i])
     print(f"Done. Saved {data.shape[0]} samples.")
 
 
