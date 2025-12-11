@@ -388,7 +388,7 @@ def main():
     print(f"Original data shape: {data.shape}, label shape: {label.shape}")
 
     # Permute for fast access
-    permute = (2, 0, 1)  # From Z, X, Y to Y, Z, X
+    permute = (1, 0, 2)  # From Z, X, Y to X, Z, Y
     data = np.transpose(data, permute)
     label = np.transpose(label, permute)
     stored_format = [default_stored_format[i] for i in permute]  # type: ignore
@@ -414,7 +414,6 @@ def main():
     # 3. Save processed data and statistics
     ############################################################################
     print("Saving processed data and statistics...")
-
 
 
     # Loop over each split, calculate statistics, save data and generate plots
