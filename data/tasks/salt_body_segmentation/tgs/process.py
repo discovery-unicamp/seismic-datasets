@@ -250,7 +250,7 @@ def main():
     stats["split_all"] = get_statistics(X, y)
 
     # Save statistics to a JSON file
-    stats_output_file = output_dir / f"{partition_method}_stats.json"
+    stats_output_file = Path(args.output_dir) / f"{partition_method}_stats.json"
     json_stats = json.dumps(stats, indent=4)
     print(f"Data and Label Statistics:\n{json_stats}")
     with open(stats_output_file, "w") as f:
