@@ -96,7 +96,7 @@ def plot_data_label_slice(data, label, output_path):
     axes[0].set_title("Seismic Data Slice")
 
     axes[1].imshow(label, cmap="jet", vmin=0, vmax=np.max(label))
-    axes[1].set_title("Denoised Slice")
+    axes[1].set_title("Reflection Slice")
     axes[1].colorbar = plt.colorbar(axes[1].images[0], ax=axes[1])
 
     plt.tight_layout()
@@ -124,7 +124,7 @@ def main():
     parser.add_argument(
         "--root_dir",
         type=str,
-        default="original_data/Denoise",
+        default="original_data/Inversion",
         help="Directory containing the data and label files.",
     )
     parser.add_argument(
@@ -153,6 +153,12 @@ def main():
         help="Directory to save figures.",
     )
     parser.add_argument(
+        "--num_train_files",
+        type=int,
+        default=2200,
+        help="Number of train files to use.",
+    )
+    parser.add_argument(
         "--num_test_files", type=int, default=4000, help="Number of test files to use."
     )
 
@@ -165,8 +171,8 @@ def main():
 
     train_data_dir = root_dir / "seismic"
     train_label_dir = root_dir / "label"
-    test_data_dir = root_dir / "field"
-    test_label_dir = root_dir / "field"
+    test_data_dir = root_dir / "SEAMseismic"
+    test_label_dir = root_dir / "SEAMreflect"
 
     output_dir = Path(args.output_dir) / partition_method
     try:
@@ -179,8 +185,9 @@ def main():
     ############################################################################
     # 1. Data load
     ############################################################################
-    X_train = load_dat_files(train_data_dir)
-    y_train = load_dat_files(train_label_dir)
+    X_train = load_dat_files(train_data_dir)[: args.num_train_files]
+    y_train = load_dat_files(train_label_dir)[: args.num_train_files]
+
     X_test = load_dat_files(test_data_dir)[: args.num_test_files]
     y_test = load_dat_files(test_label_dir)[: args.num_test_files]
 
@@ -213,7 +220,7 @@ def main():
     stats["split_val"] = get_statistics(X_val, y_val)
     stats["split_test"] = get_statistics(X_test, y_test)
 
-    stats_output_file = output_dir / f"{partition_method}_stats.json"
+    stats_output_file = Path(args.output_dir) / f"{partition_method}_stats.json"
     json_stats = json.dumps(stats, indent=4)
     print(f"Data and Label Statistics:\n{json_stats}")
     with open(stats_output_file, "w") as f:
@@ -254,7 +261,7 @@ def main():
         "val": (X_val, y_val),
         "test": (X_test, y_test),
     }.items():
-        split_figures_dir = figures_output_dir 
+        split_figures_dir = figures_output_dir
         split_figures_dir.mkdir(parents=True, exist_ok=True)
 
         for slice_no in [0, X_split.shape[0] // 2, X_split.shape[0] - 1]:

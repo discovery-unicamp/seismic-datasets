@@ -312,7 +312,7 @@ def main():
 
         print(f"Saved {len(npy_names)} patches to {output_split_dir}.")
 
-    stats_output_file = output_dir / f"{partition_method}_stats.json"
+    stats_output_file = Path(args.output_dir) / f"{partition_method}_stats.json"
     json_stats = json.dumps(stats, indent=4)
     print(f"Data and Label Statistics:\n{json_stats}")
     with open(stats_output_file, "w") as f:
