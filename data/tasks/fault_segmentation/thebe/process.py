@@ -3,7 +3,6 @@ import json
 import numpy as np
 import matplotlib.pyplot as plt
 from pathlib import Path
-import tqdm
 
 default_stored_format = ["Y", "X", "Z"]  # Original format of the data
 
@@ -88,151 +87,9 @@ def load_data(file_path, arr="arr_0"):
     return data
 
 
-def save_patches(data, label, output_dir, prefix):
-    data_dir = Path(output_dir) / "data"
-    label_dir = Path(output_dir) / "label"
-    data_dir.mkdir(parents=True, exist_ok=True)
-    label_dir.mkdir(parents=True, exist_ok=True)
-
-    for i in tqdm.tqdm(
-        range(data.shape[0]),
-        desc=f"Saving patches to {output_dir}",
-        total=data.shape[0],
-    ):
-        data_patch = data[i].astype(np.float32)
-        label_patch = label[i]
-        data_file = data_dir / f"{prefix}_{i:04d}.npy"
-        label_file = label_dir / f"{prefix}_{i:04d}.npy"
-        np.save(data_file, data_patch)
-        np.save(label_file, label_patch)
-
-    print(f"Saved {data.shape[0]} patches to {output_dir}.")
-
-
-def combine_stats(stats_dict):
+def plot_data_label_patch(data, label, output_path):
     """
-    Combines the statistics of multiple datasets into a single set of statistics.
-
-    Parameters
-    ----------
-    stats_dict : dict
-        A dictionary containing statistics for each dataset. The key is the dataset name
-        and the value is a dictionary with 'data' and 'label' statistics.
-
-    Returns
-    -------
-    dict
-        A dictionary containing the combined statistics for both data and labels.
-    """
-    total_count = 0
-    weighted_mean_data = 0
-    weighted_variance_data = 0
-    weighted_mean_label = 0
-    weighted_variance_label = 0
-
-    combined_data_stats = {
-        "min": float("inf"),
-        "max": float("-inf"),
-        "mean": 0,
-        "std": 0,
-        "median": 0,
-        "dtypes": [],
-        "shapes": [],
-    }
-
-    combined_label_stats = {
-        "min": float("inf"),
-        "max": float("-inf"),
-        "mean": 0,
-        "std": 0,
-        "median": 0,
-        "num_labels": 0,
-        "unique_labels": {},
-        "unique_labels_percent": {},
-        "dtypes": [],
-        "shapes": [],
-    }
-
-    for dataset, dataset_stats in stats_dict.items():
-        data_stats = dataset_stats["data"]
-        label_stats = dataset_stats["label"]
-
-        # Calculate weighted mean and variance for data
-        data_count = np.prod(data_stats["shape"])  # number of elements
-        total_count += data_count
-
-        # Update the overall min and max for the data
-        combined_data_stats["min"] = min(combined_data_stats["min"], data_stats["min"])
-        combined_data_stats["max"] = max(combined_data_stats["max"], data_stats["max"])
-
-        # Update weighted mean and variance
-        weighted_mean_data += data_stats["mean"] * data_count
-        weighted_variance_data += data_count * (
-            data_stats["std"] ** 2 + data_stats["mean"] ** 2
-        )
-
-        # Update the overall min, max, and other stats for the label
-        combined_label_stats["min"] = min(
-            combined_label_stats["min"], label_stats["min"]
-        )
-        combined_label_stats["max"] = max(
-            combined_label_stats["max"], label_stats["max"]
-        )
-
-        # Update weighted mean and variance for label
-        label_count = np.prod(label_stats["shape"])  # number of elements
-        weighted_mean_label += label_stats["mean"] * label_count
-        weighted_variance_label += label_count * (
-            label_stats["std"] ** 2 + label_stats["mean"] ** 2
-        )
-
-        # Merge unique labels and their counts for label statistics
-        for unique_label, count in label_stats["unique_labels"].items():
-            if unique_label in combined_label_stats["unique_labels"]:
-                combined_label_stats["unique_labels"][unique_label] += count
-            else:
-                combined_label_stats["unique_labels"][unique_label] = count
-
-        # Merge the percentage of unique labels
-        for label, percent in label_stats["unique_labels_percent"].items():
-            combined_label_stats["unique_labels_percent"][label] = percent
-
-        # Add dtype and shape to the combined lists
-        if data_stats["dtype"] not in combined_data_stats["dtypes"]:
-            combined_data_stats["dtypes"].append(data_stats["dtype"])
-        if label_stats["dtype"] not in combined_label_stats["dtypes"]:
-            combined_label_stats["dtypes"].append(label_stats["dtype"])
-
-        if data_stats["shape"] not in combined_data_stats["shapes"]:
-            combined_data_stats["shapes"].append(data_stats["shape"])
-        if label_stats["shape"] not in combined_label_stats["shapes"]:
-            combined_label_stats["shapes"].append(label_stats["shape"])
-
-    # Calculate final combined mean and std for data and label
-    combined_data_stats["mean"] = weighted_mean_data / total_count
-    combined_data_stats["std"] = np.sqrt(
-        weighted_variance_data / total_count - combined_data_stats["mean"] ** 2
-    )
-
-    combined_label_stats["mean"] = weighted_mean_label / total_count
-    combined_label_stats["std"] = np.sqrt(
-        weighted_variance_label / total_count - combined_label_stats["mean"] ** 2
-    )
-
-    # Calculate median for both data and label (using combined min/max)
-    combined_data_stats["median"] = (
-        combined_data_stats["min"] + combined_data_stats["max"]
-    ) / 2
-    combined_label_stats["median"] = (
-        combined_label_stats["min"] + combined_label_stats["max"]
-    ) / 2
-
-    return {"data": combined_data_stats, "label": combined_label_stats}
-
-
-def plot_data_label_slice(data, label, output_path):
-    """
-    Plots a slice of data and its corresponding label, and saves the plot to a file.
+    Plots a patch of data and its corresponding label, and saves the plot to a file.
 
     Parameters
     ----------
@@ -265,6 +122,52 @@ def plot_data_label_slice(data, label, output_path):
     return fig
 
 
+def extract_patches(data, label, patch_size, step_size, mask_percentage):
+    """
+    Extracts patches from the data and label arrays.
+
+    Parameters
+    ----------
+    data : numpy.ndarray
+        The data array to extract patches from.
+    label : numpy.ndarray
+        The label array to extract patches from.
+    patch_size : int
+        The size of the patches to extract (assumed square).
+    step_size : int
+        The step size for moving the patch extraction window.
+    mask_percentage : float
+        The percentage of the patch that must be non-zero in the label to be included.
+
+    Returns
+    -------
+    list of numpy.ndarray, list of numpy.ndarray
+        Lists of extracted data patches and label patches.
+    """
+    data_patches = []
+    label_patches = []
+    names = []
+
+    # Iterate over first dimension
+    for section in range(data.shape[0]):
+        # Slide over the 2D slice
+        for i in range(0, data.shape[1] - patch_size + 1, step_size):
+            for j in range(0, data.shape[2] - patch_size + 1, step_size):
+                data_patch = data[section, i : i + patch_size, j : j + patch_size]
+                label_patch = label[section, i : i + patch_size, j : j + patch_size]
+
+                # Check mask percentage
+                if (
+                    np.sum(label_patch > 0) / (patch_size * patch_size)
+                    >= mask_percentage
+                ):
+                    data_patches.append(data_patch)
+                    label_patches.append(label_patch)
+                    names.append(f"{section:04d}_{i:04d}_{j:04d}")
+
+    return data_patches, label_patches, names
+
+
 def main():
     parser = argparse.ArgumentParser(description="Seismic Data Processing")
 
@@ -279,6 +182,23 @@ def main():
         type=str,
         default="processed_data",
         help="Directory to store split data.",
+    )
+    parser.add_argument(
+        "--patch_size",
+        type=int,
+        default=96,
+        help="Size of the patches to extract. Patch is quadratic.",
+    )
+    parser.add_argument(
+        "--step_size",
+        type=int,
+        default=48,
+    )
+    parser.add_argument(
+        "--mask_percentage",
+        type=float,
+        default=0.03,
+        help="Percentage of mask to select patches.",
     )
     parser.add_argument(
         "--partition_method",
@@ -315,21 +235,24 @@ def main():
 
     # This dataset has predefined splits, thus we just use them.
     for split in ["train", "val", "test"]:
-        split_stats = {}
         split_dir = data_dir / split
         output_split_dir = output_dir / split
         output_split_dir.mkdir(parents=True, exist_ok=True)
 
-        # For each data file in the split directory)
+        npy_data_patches = []
+        npy_label_patches = []
+        npy_names = []
+
+        # For each data file in the split directory
         for data_file in sorted(split_dir.rglob("seis*.npz")):
             label_file = Path(str(data_file).replace("seis", "fault"))
-            name = int(data_file.stem.replace(f"seis{split}", ""))
+            seismic_file_idx = int(data_file.stem.replace(f"seis{split}", ""))
 
             ####################################################################
             # 1. Data load
             ####################################################################
             print(
-                f"Found data file: {data_file}, label file: {label_file}, name: {name}"
+                f"Found data file: {data_file}, label file: {label_file}, Seismic File Index: {seismic_file_idx}"
             )
 
             # Load data and label
@@ -344,25 +267,50 @@ def main():
             stats["stored_format"] = stored_format
 
             ####################################################################
-            # 2. Statistics
+            # 1.5 Extract patches
             ####################################################################
-            split_stats[name] = get_statistics(data, label)
+            data_patches, label_patches, names = extract_patches(
+                data, label, args.patch_size, args.step_size, args.mask_percentage
+            )
+            npy_data_patches.extend(data_patches)
+            npy_label_patches.extend(label_patches)
+            npy_names.extend([f"{seismic_file_idx:04d}_{n}" for n in names])
+            print(f"Extracted {len(data_patches)} patches from data file: {data_file}")
 
-            ####################################################################
-            # 3. Save patches and figures
-            ####################################################################
-            save_patches(data, label, output_split_dir, f"{name}")
-            for slice_no in [0, data.shape[0] // 2, data.shape[0] - 1]:
-                plot_data_label_slice(
-                    data[slice_no],
-                    label[slice_no],
-                    figures_output_dir
-                    / f"{split}_data_label_slice_{name}_{slice_no:04d}.png",
+        ####################################################################
+        # 2. Statistics
+        ####################################################################
+        npy_data_patches = np.array(npy_data_patches)
+        npy_label_patches = np.array(npy_label_patches)
+        stats[f"split_{split}"] = get_statistics(npy_data_patches, npy_label_patches)
+
+        ####################################################################
+        # 3. Save patches
+        ####################################################################
+        npy_data_dir = output_split_dir / "data"
+        npy_label_dir = output_split_dir / "label"
+
+        npy_data_dir.mkdir(parents=True, exist_ok=True)
+        npy_label_dir.mkdir(parents=True, exist_ok=True)
+
+        for i in range(len(npy_names)):
+            data_patch = npy_data_patches[i]
+            label_patch = npy_label_patches[i]
+            seismic_file_idx = npy_names[i]
+            data_file = npy_data_dir / f"{seismic_file_idx}.npy"
+            label_file = npy_label_dir / f"{seismic_file_idx}.npy"
+            np.save(data_file, data_patch)
+            np.save(label_file, label_patch)
+
+            if i in [0, len(npy_names) // 2, len(npy_names) - 1]:
+                fig_output_path = figures_output_dir / f"{split}_{seismic_file_idx}.png"
+                plot_data_label_patch(
+                    data_patch,
+                    label_patch,
+                    fig_output_path,
                 )
 
-        # Combine all split statistics
-        combined_stats = combine_stats(split_stats)
-        stats[f"split_{split}"] = combined_stats
+        print(f"Saved {len(npy_names)} patches to {output_split_dir}.")
 
     stats_output_file = output_dir / f"{partition_method}_stats.json"
     json_stats = json.dumps(stats, indent=4)

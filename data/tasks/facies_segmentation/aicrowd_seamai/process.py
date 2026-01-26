@@ -7,120 +7,49 @@ from pathlib import Path
 default_stored_format = ["Z", "X", "Y"]  # Original format of the data
 
 
-class DataSplitter:
+def split_data_test_first(data, label, n_val_samples, n_test_samples):
     """
-    Class for splitting data into train, validation, and test sets.
+    Splits the data into train, validation, and test sets based on the specified number of samples.
 
-    Attributes
+    Parameters
     ----------
-    val_ratio : float
-        The ratio of data to be used for the validation set.
-    test_ratio : float
-        The ratio of data to be used for the test set.
+    data : numpy.ndarray
+        The data to split.
+    label : numpy.ndarray
+        The labels to split.
+    n_train_samples : int
+        The number of samples for the training set.
+    n_val_samples : int
+        The number of samples for the validation set.
+    n_test_samples : int
+        The number of samples for the test set.
 
-    Methods
+    Returns
     -------
-    partition_end_split(data, label)
-        Splits the data into train, validation, and test sets using the "end" partition method.
-    partition(data, label, method='end')
-        Splits the data based on the chosen partition method.
+    dict
+        A dictionary containing the split data and labels: 'train', 'val', 'test'.
     """
+    print(
+        "Splitting data into train, validation, and test sets...",
+        end=" ",
+        flush=True,
+    )
+    # First samples to test. Then, validation and, finally, training
+    test_data = data[:n_test_samples]
+    test_label = label[:n_test_samples]
 
-    def __init__(self, val_ratio=0.1, test_ratio=0.2, step=1):
-        """
-        Initializes the DataSplitter with validation and test ratios.
+    val_data = data[n_test_samples : n_test_samples + n_val_samples]
+    val_label = label[n_test_samples : n_test_samples + n_val_samples]
 
-        Parameters
-        ----------
-        val_ratio : float or int, optional, default=0.1
-            The ratio of the dataset to use for the validation set. If an 
-            integer is provided, it is treated as the number of samples.
-        test_ratio : float or int, optional, default=0.2
-            The ratio of the dataset to use for the test set. If an
-            integer is provided, it is treated as the number of samples.
-        """
-        self.val_ratio = val_ratio
-        self.test_ratio = test_ratio
-        self.step = step
-        
-        assert isinstance(self.val_ratio, (float, int))
-        assert isinstance(self.test_ratio, (float, int))
-        
+    train_data = data[n_test_samples + n_val_samples :]
+    train_label = label[n_test_samples + n_val_samples :]
 
-    def partition_end_split(self, data, label):
-        """
-        Splits the data into train, validation, and test sets by taking the last portions.
-
-        Parameters
-        ----------
-        data : numpy.ndarray
-            The data to split into train, validation, and test sets.
-        label : numpy.ndarray
-            The labels to split into train, validation, and test sets.
-
-        Returns
-        -------
-        dict
-            A dictionary containing the split data and labels: 'train', 'val', 'test'.
-        """
-        print(
-            "Splitting data into train, validation, and test sets...",
-            end=" ",
-            flush=True,
-        )
-        total_samples = data.shape[0]
-        indices = np.arange(total_samples)
-
-        # Test is the last portion
-        if isinstance(self.test_ratio, float):
-            test_size = int(total_samples * self.test_ratio)
-        else:
-            test_size = self.test_ratio
-        
-        test_indices = indices[-test_size::self.step]
-        remaining_indices = indices[:-test_size]
-
-        # Validation is the last portion of the remaining data
-        if isinstance(self.val_ratio, float):
-            val_size = int(len(remaining_indices) * self.val_ratio)
-        else:
-            val_size = self.val_ratio
-            
-        val_indices = remaining_indices[-val_size::self.step]
-        train_indices = remaining_indices[:-val_size:self.step]
-
-        train_data, train_label = data[train_indices], label[train_indices]
-        val_data, val_label = data[val_indices], label[val_indices]
-        test_data, test_label = data[test_indices], label[test_indices]
-        print("Done.")
-        return {
-            "train": (train_data, train_label),
-            "val": (val_data, val_label),
-            "test": (test_data, test_label),
-        }
-
-    def partition(self, data, label, method="end"):
-        """
-        Selects the partition method and applies it to the data.
-
-        Parameters
-        ----------
-        data : numpy.ndarray
-            The data to split into train, validation, and test sets.
-        label : numpy.ndarray
-            The labels to split into train, validation, and test sets.
-        method : str, optional, default='end'
-            The partition method to use. Currently only 'end' is supported.
-
-        Returns
-        -------
-        dict
-            A dictionary containing the split data and labels: 'train', 'val', 'test'.
-        """
-        if method == "end":
-            return self.partition_end_split(data, label)
-        else:
-            raise ValueError(f"Unknown partition method: {method}")
+    print("Done.")
+    return {
+        "train": (train_data, train_label),
+        "val": (val_data, val_label),
+        "test": (test_data, test_label),
+    }
 
 
 def _default_stats(data):
@@ -236,6 +165,15 @@ def plot_data_label_slice(data, label, output_path):
     return fig
 
 
+def plot_multiple_slices(data, label, output_path, prefix="data_label_slice"):
+    for slice_no in [0, data.shape[0] // 2, data.shape[0] - 1]:
+        plot_data_label_slice(
+            data[slice_no],
+            label[slice_no],
+            output_path / f"{prefix}_{slice_no:03d}.png",
+        )
+
+
 def remap_labels(label_array: np.ndarray) -> np.ndarray:
     """
     Remaps labels from the original set of labels to a new set.
@@ -251,23 +189,12 @@ def remap_labels(label_array: np.ndarray) -> np.ndarray:
         The remapped label array.
     """
     print("Remapping labels...", end=" ", flush=True)
-    label_map = {
-        1: 0,
-        2: 1,
-        3: 2,
-        4: 3,
-        5: 4,
-        6: 5,
-    }
-
-    remapped = np.copy(label_array)
-    for original, new in label_map.items():
-        remapped[label_array == original] = new
+    label_array = label_array - 1  # From 1-6 to 0-5
     print("Done.")
-    return remapped
+    return label_array
 
 
-def save_split_data(path, split_name, data, label):
+def save_split_data(path, split_name, data, label, prefix="xl"):
     """
     Saves the split data and labels to disk.
 
@@ -289,8 +216,8 @@ def save_split_data(path, split_name, data, label):
     label_dir.mkdir(parents=True, exist_ok=True)
     print(f"Saving {split_name} data to {split_dir}...", end=" ", flush=True)
     for i in range(data.shape[0]):
-        np.save(data_dir / f"xl_{i:03d}.npy", data[i])
-        np.save(label_dir / f"xl_{i:03d}.npy", label[i])
+        np.save(data_dir / f"{prefix}_{i:03d}.npy", data[i])
+        np.save(label_dir / f"{prefix}_{i:03d}.npy", label[i])
     print(f"Done. Saved {data.shape[0]} samples.")
 
 
@@ -324,30 +251,21 @@ def main():
     parser.add_argument(
         "--partition_method",
         type=str,
-        choices=["end"],
-        default="end",
-        help="Partitioning method. Options: ['end'].",
+        choices=["test_first"],
+        default="test_first",
+        help="Partitioning method. Options: ['test_first'].",
     )
     parser.add_argument(
-        "--val_ratio",
-        type=lambda x: float(x) if '.' in x else int(x),
-        default=0.1,
-        help="Validation set samples (float for ratio or int for number of samples)."
-    )
-    parser.add_argument(
-        "--test_ratio",
-        type=lambda x: float(x) if '.' in x else int(x),
-        default=0.2,
-        help="Test set samples (float for ratio or int for number of samples)."
-    )
-    parser.add_argument(
-        "--seed", type=int, default=42, help="Random seed for reproducibility."
-    )
-    parser.add_argument(
-        "--step",
+        "--n_val_samples",
         type=int,
-        default=1,
-        help="Step size for slicing data"
+        default=51,
+        help="Number of validation samples."
+    )
+    parser.add_argument(
+        "--n_test_samples",
+        type=int,
+        default=200,
+        help="Number of test samples."
     )
     parser.add_argument(
         "--figures_output_dir",
@@ -359,8 +277,6 @@ def main():
     args = parser.parse_args()
 
     print(f"Using arguments: {args}")
-    # Set seed
-    np.random.seed(args.seed)
     
     # ----- Quick checks on arguments -----
 
@@ -406,14 +322,21 @@ def main():
     stats["stored_format"] = stored_format  # type: ignore
     stats["split_all"] = get_statistics(data, label)
 
-    # Initialize DataSplitter with user input partition strategy
-    splitter = DataSplitter(val_ratio=args.val_ratio, test_ratio=args.test_ratio, step=args.step)
-    split_data = splitter.partition(data, label, method=args.partition_method)
+    # Split data based on the chosen partitioning method
+    if args.partition_method == "test_first":
+        split_data = split_data_test_first(
+            data, label, args.n_val_samples, args.n_test_samples
+        )
+    else:
+        raise ValueError(f"Unknown partition method: {args.partition_method}")
 
     ############################################################################
     # 3. Save processed data and statistics
     ############################################################################
     print("Saving processed data and statistics...")
+
+    figures_output_dir = Path(args.figures_output_dir) / partition_name
+    figures_output_dir.mkdir(parents=True, exist_ok=True)
 
 
     # Loop over each split, calculate statistics, save data and generate plots
@@ -423,17 +346,20 @@ def main():
         stats[f"split_{split}"] = split_stats
 
         # Save split data to disk
-        save_split_data(output_dir, split, d, l)
+        save_split_data(output_dir, split, d, l, prefix="xl")
+        plot_multiple_slices(d, l, figures_output_dir, prefix=f"{split}_xl")
 
-        # Generate and save plots for a few slices in the split
-        figures_output_dir = Path(args.figures_output_dir) / partition_name
-        figures_output_dir.mkdir(parents=True, exist_ok=True)
-        for slice_no in [0, d.shape[0] // 2, d.shape[0] - 1]:
-            plot_data_label_slice(
-                d[slice_no],
-                l[slice_no],
-                figures_output_dir / f"{split}_data_label_slice_{slice_no:03d}.png",
+
+        if split == "train":
+            # Also save in IL direction for training purposes
+            d_il = np.transpose(d, (2, 1, 0))  #
+            l_il = np.transpose(l, (2, 1, 0))  #
+            print(
+                f"Saving {split} data also in IL direction with shape {d_il.shape}..."
             )
+            save_split_data(output_dir, split, d_il, l_il, prefix="il")
+            plot_multiple_slices(d_il, l_il, figures_output_dir, prefix=f"{split}_il")
+
 
     stats_output_file = Path(args.output_dir) / f"{partition_name}_stats.json"
     json_stats = json.dumps(stats, indent=4)

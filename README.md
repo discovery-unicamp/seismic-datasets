@@ -25,7 +25,6 @@ This repository contains a collection of scripts used to process and generate se
 Currently we have 7 different datasets for 5 different tasks:
 
 - **LANDMASS1**:    F3 Netherlands patch dataset for seismic structure classification tasks (multi-class classification).
-
 - **AICrowd SEAM-AI**:      AICrowd SEAM-AI dataset for semantic segmentation tasks (multi-class segmentation).
 - **Thebe**:        Thebe dataset for fault segmentation (binary segmentation).
 - **TGS**:          TGS dataset for salt segmentation (binary segmentation).

@@ -152,13 +152,15 @@ def main():
         choices=[
             "envelope",
             "glcmdissimilarity",
-            "gst3D-azm"
+            "gst3D-azm",
+            "semblance2"
         ],
         nargs="+",
         default=[
             "envelope",
             "glcmdissimilarity",
-            "gst3D-azm"
+            "gst3D-azm",
+            "semblance2"
         ],
         help="Attribute(s) to process. Defaults to all available attributes.",
     )
