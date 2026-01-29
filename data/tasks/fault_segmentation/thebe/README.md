@@ -42,7 +42,7 @@ python process.py \
 
 The script will:
 - Read each volume from `original_data/Thebe_npz/` partitions (train/val/test)
-- Extract 2D slices along the inline direction for each volume
+- Extract 2D slices along the inline direction for each volume and generate patches of size 96x96 with stride 48.
 - Calculate statistics (mean, std, min, max) for each slice and accumulate them to calculate overall statistics for each split (train/val/test)
 - Save the extracted slices into `data/` and `label/` folders respectively (for each split train/val/test)
 

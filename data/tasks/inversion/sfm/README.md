@@ -1,7 +1,6 @@
 # Seismic Reflection Dataset
 
 This folder contains scripts to process the SFM Seismic Reflection Estimation dataset for seismic inversion tasks.
-The
 
 ## Download Original Data
 

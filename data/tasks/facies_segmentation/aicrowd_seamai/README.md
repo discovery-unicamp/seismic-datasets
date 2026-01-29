@@ -71,6 +71,6 @@ As data is a 3D volume, each sample is a 2D slice extracted along the inline dir
 
 The script supports the following partitioning strategies (passed via `--partition_method` argument):
 
-1. **end**: Partitioning is done by taking the last `val_ratio` and `test_ratio` portions of the inline slices from the 3D volume. The script with default arguments is implemented in `create_partition_random.sh` file, where uses 10% of the last slices for validation, another 20% for testing, and the rest 80% for training. Thus, supose we have 100 inline slices, then slices 0-79 will be used for training, slices 80-89 for validation, and slices 90-99 for testing.
+1. **test_first**: The first `test_ratio` portion of the data (along inline direction) is used as test set, the next `val_ratio` portion as validation set, and the rest as training set. The training set is composed by inlines and crosslines, while validation and test sets are only crosslines.
 
 > **NOTE**: For each split a JSON file with dataset statistics (mean, std, min, max) will be saved with the name `partition_method_<method>_stats.json` (e.g. `partition_method_end_stats.json`).

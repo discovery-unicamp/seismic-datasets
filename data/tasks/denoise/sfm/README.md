@@ -1,26 +1,23 @@
-# Seismic Reflection Dataset
+# Seismic Denoise Dataset
 
-This folder contains scripts to process the SFM Seismic Reflection Estimation dataset for seismic inversion tasks.
+This folder contains scripts to process the SFM Denoise dataset for seismic denoising tasks.
 The
 
 ## Download Original Data
 
-In order to process dataset you need to download the original SFM Reflection Estimation dataset from [this link](https://rec.ustc.edu.cn/share/ea08a900-e839-11ee-95d8-658d8d5cc990). Once you downloaded the `Inversion.zip`, should extract it and place the contents in the `original_data` folder.
+In order to process dataset you need to download the original SFM Denoise dataset from [this link](https://rec.ustc.edu.cn/share/ba8616a0-e839-11ee-b98c-bd79efca2f3b). Once you downloaded the `Denoise.zip`, should extract it and place the contents in the `original_data` folder.
 The `original_data` folder should have the following structure:
 
 ```
 original_data/
-└── Inversion/
-    ├── SEAMreflect/
+└── Denoise/
+    ├── field/
     │   ├── 0.dat
     │   └── ...
-    ├── SEAMseismic/
+    ├── label/
     │   ├── 0.dat
     │   └── ...
-    ├── seismic/
-    │   ├── 0.dat
-    │   └── ...
-    └── labels/
+    └── seismic/
         ├── 0.dat
         └── ...
 
@@ -32,7 +29,7 @@ The data processing script is `process.py` as below:
 
 ```bash
 python process.py \
-    --root_dir original_data/Inversion \
+    --root_dir original_data/Denoise \
     --partition_method random \
     --val_ratio 0.1 \
     --seed 42 \
