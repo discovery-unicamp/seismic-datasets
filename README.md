@@ -60,7 +60,8 @@ Currently we have 7 different datasets for 5 different tasks:
 │       │       ├── original_data/
 │       │       │   ├── data_train.npy
 │       │       │   └── labels_train.npy
-│       │       ├── process.py
+│       │       ├── create_dataset.py
+│       │       ├── plot_dataset.py
 │       │       └── processed_data
 │       │           ├── partition_method_end
 │       │           │   ├── test
@@ -74,7 +75,8 @@ Currently we have 7 different datasets for 5 different tasks:
 │       │       ├── figures
 │       │       ├── original_data
 │       │       │   └── Thebe_npz/
-│       │       ├── process.py
+│       │       ├── create_dataset.py
+│       │       ├── plot_dataset.py
 │       │       └── processed_data
 │       │           └── partition_method_predefined
 │       │               ├── partition_method_predefined_stats.json
@@ -117,7 +119,8 @@ Currently we have 7 different datasets for 5 different tasks:
 │               ├── create_partition_random.sh
 │               ├── original_data
 │               │   └── tgs/
-│               ├── process.py
+│               ├── create_dataset.py
+│               ├── plot_dataset.py
 │               └── processed_data
 │                   └── partition_method_random
 │                       ├── partition_method_random_stats.json
@@ -142,11 +145,13 @@ Currently we have 7 different datasets for 5 different tasks:
 Each dataset is organized under `data/tasks/<task_name>/<dataset_name>/`. The `data/tasks` directory contains subdirectories for each task (e.g., `classification`, `facies_segmentation`, `fault_segmentation`, `regression`, `salt_body_segmentation`). Each task directory contains subdirectories for each dataset related to that task (e.g., `landmass1`, `aicrowd_seamai`, `thebe`, `parihaka_n_S1_attributes`, `tgs`).
 Inside each dataset directory, there are scripts and folders for processing the data, including:
 - `README.md`: Instructions for downloading and processing the data.
-- `process.py`: A script to process the raw data and generate the structured dataset.
+- `create_dataset.py`: Script that processes raw data and generates the structured dataset.
+- `plot_dataset.py`: (optional) Script that plots selected processed samples from train/val/test splits.
 - `original_data/`: A folder where users can place the raw data files (initially empty, users need to download the data, or link to the data source).
 - `processed_data/`: A folder where the processed data will be saved after running the processing script. Usually organized by partitioning method (e.g., `partition_method_random/`, `partition_method_predefined/`, etc.), and within each partitioning method, data is split into `train/`, `val/`, and `test/` sets, each containing `data/` and `label/` subfolders. Data samples are usually saved in `.npy` format, one file per sample.
 - `processed_data/*.json`: (optional) JSON files containing statistics about the processed data, such as the number of samples in each partition, min, max, mean, and standard deviation of the data values and labels.
-- `create_partition_*.sh`: (optional) Shell scripts to create specific data partitions. This is usually a convenience script that calls the `process.py` with appropriate arguments.
+- `create_partition_*.sh`: (optional) Shell scripts to create specific data partitions. This is usually a convenience script that calls `create_dataset.py` with appropriate arguments.
+- `plot_some_samples.sh`: (optional) Shell script to generate quick visual checks by calling `plot_dataset.py`.
 - `figures/`: (optional) A folder containing visualizations related to the dataset partitioning or samples.
 
 ## Processing Datasets
@@ -172,7 +177,7 @@ To process a dataset, follow these steps:
    cd data/tasks/classification/landmass1
    ```
 2. Download the original data and place it in the `original_data/` folder as per the instructions in the `README.md` file.
-3. Run the `process.py` script to generate the processed data. You can use the provided shell script for convenience:
+3. Run the `create_dataset.py` script to generate the processed data. You can use the provided shell script for convenience:
    ```bash
    bash create_partition_random.sh
    ```
@@ -888,7 +893,8 @@ print(data_module)  # Check the data module details
 If you would like to contribute by adding a new seismic dataset, please follow the structure outlined above. Create a new folder under `data/tasks/` for your dataset, and include the necessary scripts and documentation. Use the existing datasets as a reference for organization and coding style.
 
 Every dataset should include:
-- A `process.py` script to handle data loading and processing.
+- A `create_dataset.py` script to handle data loading and processing.
+- A `plot_dataset.py` script (or equivalent plotting helper) to visualize selected processed samples.
 - A `README.md` file with clear instructions on how to download the original data and run the processing script.
 - An `original_data/` folder (initially empty) where users can place the raw data files.
 - A `processed_data/` folder where the processed data will be saved.
@@ -898,9 +904,9 @@ Every dataset should include:
 ### Adding New Partition Methods
 
 Each dataset may have different ways to partition the data into training, validation, and test sets. Some of them are predefined by the dataset authors, while others can be created using random splits or spatial splits. Check the `README.md` file in each dataset folder for available partitioning methods.
-If you want to add a new partitioning method, you can modify the `process.py` script in the respective dataset folder. Make sure to document the new method in the `README.md` file at ``Supported Partitioning Methods`` section. 
+If you want to add a new partitioning method, you can modify the `create_dataset.py` script (or legacy `process.py` where still used) in the respective dataset folder. Make sure to document the new method in the `README.md` file at ``Supported Partitioning Methods`` section. 
 
-The new partitioning method should be passed as an argument to the `process.py` script (e.g., `--partition_method <method_name>`), and the processed data should be saved in a corresponding folder under `processed_data/` (e.g., `partition_method_<method_name>/`).
+The new partitioning method should be passed as an argument to the dataset creation script (e.g., `--partition_method <method_name>`), and the processed data should be saved in a corresponding folder under `processed_data/` (e.g., `partition_method_<method_name>/`).
 
 
 ### Adding new Example Notebooks

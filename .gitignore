@@ -207,6 +207,9 @@ marimo/_lsp/
 __marimo__/
 
 # original and processed data
-original_data/
-processed_data/
-figures/
+data/
+*.npy
+*.ckpt
+*.pt
+*.pth
+*.pkl
