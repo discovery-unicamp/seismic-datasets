@@ -208,6 +208,7 @@ __marimo__/
 
 # original and processed data
 data/
+data_2/
 *.npy
 *.ckpt
 *.pt
