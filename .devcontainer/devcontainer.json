@@ -1,0 +1,28 @@
+{
+    "build": {
+        "dockerfile": "Dockerfile"
+    },
+    "postStartCommand": ".devcontainer/post_start.sh",
+    "containerUser": "vscode",
+    "mounts": ["source=/home/shared/deeprock_datasets/,target=${containerWorkspaceFolder}/data/,type=bind,readonly"],
+    "runArgs": [
+        "--gpus",       // Enable all GPUs
+        "all",
+        "--shm-size",   // Set shared memory for process communication to 1G
+        "1g",
+        "--ulimit",
+        "memlock=-1",
+        "--ulimit",
+        "stack=67108864"
+    ],
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                // Some common Python extensions
+                "ms-python.python",
+                "ms-python.black-formatter",
+                "ms-toolsai.jupyter"
+            ]
+        }
+    }
+}
