@@ -27,4 +27,5 @@ WORKDIR /home/$USERNAME
 
 # Install Python dependencies
 RUN python -m pip install --upgrade pip && \
-    pip install matplotlib>=3.10.3 numpy>=2.3.1 pip>=25.1.1 plotly>=6.2.0 pandas>=2.2 scikit-learn>=1.7.0 scipy>=1.16.0 segyio>=1.7 tqdm>=4.67.1 zarr>=3.0.10 kaleido>=0.2.1 minerva-ml>=0.3.7 ipykernel>=7.2.0
+    pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu124 && \
+    pip install matplotlib>=3.10.3 numpy>=2.3.1 pip>=25.1.1 plotly>=6.2.0 pandas>=2.2 scikit-learn>=1.7.0 scipy>=1.16.0 segyio>=1.7 tqdm>=4.67.1 zarr>=3.0.10 kaleido>=0.2.1 minerva-ml>=0.3.7 ipykernel>=7.2.0 notebook
