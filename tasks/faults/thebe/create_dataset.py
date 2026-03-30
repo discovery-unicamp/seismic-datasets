@@ -109,6 +109,7 @@ def pad_volume_to_multiple(
     data: np.ndarray,
     label: np.ndarray,
     patch_size: int,
+    patch_stride: int,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Pad data and label volumes to multiples of patch size.
 
@@ -134,8 +135,8 @@ def pad_volume_to_multiple(
     height, width = data.shape[1], data.shape[2]
 
     # Compute minimal padding so each spatial axis is divisible by patch_size.
-    total_pad_h = (-height) % patch_size
-    total_pad_w = (-width) % patch_size
+    total_pad_h = (patch_size-height) % patch_stride
+    total_pad_w = (patch_size-width) % patch_stride
 
     # Split each padding amount across both sides to keep content centered.
     pad_top = total_pad_h // 2
@@ -144,8 +145,8 @@ def pad_volume_to_multiple(
     pad_right = total_pad_w - pad_left
 
     pad_spec = ((0, 0), (pad_top, pad_bottom), (pad_left, pad_right))
-    padded_data = np.pad(data, pad_spec, mode="constant", constant_values=0)
-    padded_label = np.pad(label, pad_spec, mode="constant", constant_values=0)
+    padded_data = np.pad(data, pad_spec, mode="reflect")
+    padded_label = np.pad(label, pad_spec, mode="reflect")
     return padded_data, padded_label
 
 
@@ -180,6 +181,7 @@ def extract_patches(
     data_patches: list[np.ndarray] = []
     label_patches: list[np.ndarray] = []
     names: list[str] = []
+    pixel_th = int(patch_size * patch_size * mask_percentage) if mask_percentage is not None else 0
 
     # Slide over each 2D section and keep only informative (fault-containing) patches.
     for section_idx in range(data.shape[0]):
@@ -188,8 +190,8 @@ def extract_patches(
                 data_patch = data[section_idx, row : row + patch_size, col : col + patch_size]
                 label_patch = label[section_idx, row : row + patch_size, col : col + patch_size]
 
-                positive_ratio = np.sum(label_patch > 0) / (patch_size * patch_size)
-                if mask_percentage is None or positive_ratio >= mask_percentage:
+                positive_count = np.sum(label_patch > 0)
+                if positive_count >= pixel_th:
                     data_patches.append(data_patch)
                     label_patches.append(label_patch)
                     names.append(f"{section_idx:04d}_{row:04d}_{col:04d}")
@@ -299,7 +301,7 @@ def main() -> None:
             stats["stored_format"] = [DEFAULT_STORED_FORMAT[i] for i in permute]
 
             # Pad each volume to guarantee full patch coverage at image borders.
-            data, label = pad_volume_to_multiple(data, label, args.patch_size)
+            data, label = pad_volume_to_multiple(data, label, args.patch_size, args.patch_stride)
 
             # Keep all test patches; apply mask filtering only on train/val.
             split_mask_threshold = None if split_name == "test" else args.mask_percentage
@@ -314,6 +316,7 @@ def main() -> None:
             all_label_patches.extend(label_patches)
             all_names.extend([f"{seismic_volume_idx:04d}_{name}" for name in names])
             print(f"Extracted {len(data_patches)} patches from {data_file.name}")
+        print(f"Split {split_name} has {len(all_data_patches)} patches in total.")
 
         print(f"Step 3/4 - Save split '{split_name}'")
         npy_data_patches = np.array(all_data_patches)
