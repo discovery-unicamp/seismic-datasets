@@ -6,15 +6,23 @@ This repository contains a collection of scripts used to process and generate se
 
 ## Repository Structure
 
-```
+```text
 seismic-datasets/
 ├── LICENSE
 ├── README.md
 ├── data
+
 │   ├── original
 │   │   ├── aicrowd_seamai
 │   │   │   ├── data_train.npy
 │   │   │   └── labels_train.npy
+│   │   ├── F3
+│   │   │   └── data
+│   │   │       ├── test_once
+│   │   │       └── train
+│   │   ├── seismicSuperResolutionData
+│   │   │   ├── nx2
+│   │   │   └── sx
 │   │   ├── tgs
 │   │   │   └── train
 │   │   └── thebe
@@ -26,8 +34,12 @@ seismic-datasets/
 │       │   └── aicrowd_seamai
 │       ├── faults
 │       │   └── thebe
-│       └── salt
-│           └── tgs
+│       ├── salt
+│       │   └── tgs
+│       ├── seismic_attribute_calculation
+│       │   └── F3
+│       └── super_resolution
+│           └── seismic_super_resolution
 ├── requirements.txt
 ├── tasks
 │   ├── facies
@@ -45,10 +57,27 @@ seismic-datasets/
 │   │       ├── create_dataset.py
 │   │       ├── create_partition_predefined.sh
 │   │       ├── plot_dataset.py
-│   │       ├── plot_some_samples.sh
-│   │       └── processed_data
-│   └── salt
-│       └── tgs
+│   │       └── plot_some_samples.sh
+│   ├── salt
+│   │   └── tgs
+│   │       ├── README.md
+│   │       ├── create_dataset.py
+│   │       ├── create_partition_random.sh
+│   │       ├── examples
+│   │       ├── figures
+│   │       ├── plot_dataset.py
+│   │       └── plot_some_samples.sh
+│   ├── seismic_attribute_calculation
+│   │   └── F3
+│   │       ├── README.md
+│   │       ├── create_dataset.py
+│   │       ├── create_partition_test_predefined_val_last.sh
+│   │       ├── examples
+│   │       ├── figures
+│   │       ├── plot_dataset.py
+│   │       └── plot_some_samples.sh
+│   └── super_resolution
+│       └── seismic_super_resolution
 │           ├── README.md
 │           ├── create_dataset.py
 │           ├── create_partition_random.sh
@@ -124,6 +153,8 @@ To process a dataset, follow these steps:
 | Facies Segmentation | AIcrowd SEAM-AI | `tasks/facies/aicrowd_seamai` | [train_deeplabv3.ipynb](tasks/facies/aicrowd_seamai/examples/train_deeplabv3.ipynb) | ![AIcrowd SEAM-AI sample](tasks/facies/aicrowd_seamai/figures/selected_samples/train_xl_000.png) |
 | Fault Segmentation | Thebe | `tasks/faults/thebe` | [train_deeplabv3.ipynb](tasks/faults/thebe/examples/train_deeplabv3.ipynb) | ![Thebe sample](tasks/faults/thebe/figures/selected_samples/train_0001_0000_0624_0048.png) |
 | Salt Segmentation | TGS | `tasks/salt/tgs` | [train_deeplabv3.ipynb](tasks/salt/tgs/examples/train_deeplabv3.ipynb) | ![TGS sample](tasks/salt/tgs/figures/selected_samples/train_019afb4b4e.png) |
+| Seismic Attribute Calculation | F3 | `tasks/seismic_attribute_calculation/F3` | [train_deeplabv3.ipynb](tasks/seismic_attribute_calculation/F3/examples/train_deeplabv3.ipynb) | ![F3 sample](tasks/seismic_attribute_calculation/F3/figures/selected_samples/train_000.png) |
+| Super Resolution | TGS | `tasks/super_resolution/seismic_super_resolution` | [train_deeplabv3.ipynb](tasks/super_resolution/seismic_super_resolution/examples/train_deeplabv3.ipynb) | ![Super Resolution sample](tasks/super_resolution/seismic_super_resolution/figures/selected_samples/train_0000.png) |
 
 
 ### Facies Segmentation (Multi-class Segmentation)
@@ -157,6 +188,25 @@ Specifically, the dataset comprises 4000 samples of size $101 \times 101$ pixels
 No additional preprocessing is performed, and both images and masks are stored in NumPy format for efficient data loading. 
 
 
+### Seismic Attribute Calculation (Regression)
+
+Seismic data contains valuable information about the Earth's subsurface and plays a central role in oil and gas (O&G) exploration. Seismic attributes are derived from this data to emphasize relevant structures and properties, thereby enhancing geological and geophysical interpretation. However, when computed over large datasets, common in the O&G industry, these attributes can be computationally expensive in terms of both processing power and memory usage.
+This task focuses on seismic attribute calculation formulated as a regression problem, where the objective is to predict a seismic attribute directly from seismic data. Solving this problem requires learning complex relationships between the input data and the corresponding attributes, including both local and non-local patterns present in seismic images.
+
+For this study, we use the F3 dataset [6], which consists of a three-dimensional seismic volume divided into training and test sets. Two seismic attributes, envelope and semblance, are computed from the seismic data following the approach of Hecker et al. [7]. The files `train/train_seismic.npy` and `test_once/test1_seismic.npy` are used as the training and test inputs, respectively. The file `test_once/test2_seismic.npy` is excluded because its shape differs from that of the training data, making it unsuitable for consistent model evaluation.
+
+The training data is further split into training and validation subsets using a predefined scheme, where the last 10% of seismic sections are reserved for validation. The test set is provided as a separate file. Seismic attributes are computed for the entire training dataset (prior to the split) and for the test dataset, producing attribute volumes with the same dimensions as the original seismic data. Finally, the volumes are sliced along the first spatial dimension to generate two-dimensional sections of size (255 \times 701) pixels. These sections are stored as individual NumPy arrays in a standardized directory structure, without additional preprocessing.
+
+
+### Seismic Super-Resolution (Regression)
+
+Seismic interpretation is often limited by the quality of acquired data, which typically suffers from low spatial resolution and noise contamination due to acquisition and processing constraints. These limitations difficults the identification of fine geological structures such as thin layers and small-scale faults. Traditional approaches to improve resolution, such as high-density acquisition or broadband processing, are costly and computationally demanding. To address these challenges, recent work has proposed deep learning methods capable of performing seismic image super-resolution and denoising simultaneously [8]. In particular, convolutional neural networks (CNNs) can learn to reconstruct high-resolution, clean seismic images directly from low-resolution, noisy inputs, significantly enhancing structural details while preserving geological consistency .
+
+The dataset used for this task follows the methodology proposed by Li et al. [8]. Synthetic datasets are generated to serve as ground truth. Specifically, three-dimensional seismic volumes are simulated by constructing realistic reflectivity models that include geological features such as folding and faulting. These models are convolved with high-frequency wavelets to produce high-resolution seismic volumes, from which two-dimensional slices are extracted as target images. Corresponding low-resolution inputs are created by applying low-frequency wavelets, adding random noise, and downsampling the resulting images. This process yields paired datasets of noisy low-resolution inputs and clean high-resolution targets, enabling supervised learning of the super-resolution mapping.
+
+The dataset is composed of multiple independent 2D seismic images, allowing for a random partitioning strategy. Each sample consists of a low-resolution input of size ($128 \times 128$) pixels and a corresponding high-resolution target of size ($256 \times 256$), reflecting an upsampling factor of 2. The data is randomly split into training, validation, and test sets. This random partitioning is appropriate because the samples are extracted from different regions and volumes, reducing spatial correlation between subsets. After that, images are stored as individual NumPy arrays in a standardized directory structure, without additional preprocessing.
+
+
 ## References
 
 ```
@@ -168,4 +218,7 @@ for automatic fault recognition. Data in Brief, 37:107219, 2021.
 [4] Yu An, Jiulin Guo, Qing Ye, Conrad Childs, John Walsh, and Ruihai Dong. Deep convolutional neural network
 for automatic fault recognition from 3d seismic datasets. Computers & Geosciences, 153:104776, 2021.
 [5] TGS. Tgs salt identification challenge, segment salt deposits beneath the earth’s surface, 2021
+[6] Alaudah, Y., Michałowicz, P., Alfarraj, M. and AlRegib, G., 2019. A machine-learning benchmark for facies classification. Interpretation, 7(3), pp.SE175-SE187.
+[7] Hecker, N., Napoli, O.O., Astudillo, C.A., Navarro, J.P., Souza, A., Miranda, D., Villas, L.A. and Borin, E., 2023, October. Computing seismic attributes with deep-learning models. In 2023 International Symposium on Computer Architecture and High Performance Computing Workshops (SBAC-PADW) (pp. 31-35). IEEE.
+[8] Li, J., Wu, X. and Hu, Z., 2021. Deep learning for simultaneous seismic image super-resolution and denoising. IEEE Transactions on Geoscience and Remote Sensing, 60, pp.1-11.
 ```
