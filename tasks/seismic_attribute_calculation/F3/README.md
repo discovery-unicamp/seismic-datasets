@@ -120,4 +120,4 @@ bash plot_some_samples.sh
 
 The create_dataset.py script supports partitioning strategies through `--partition_method`. For this dataset, we currently support:
 
-- `test_predefined_val_last`: use all provided test data for test split, and reserve the last `n_val_samples` from train data for validation.
+- `test_predefined_val_last`: use all provided test data for test split, and reserve the last `n_val_samples` from train data for validation. Test is a separate cube provided in the original data and is not modified.

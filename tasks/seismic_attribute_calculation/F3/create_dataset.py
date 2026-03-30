@@ -8,7 +8,8 @@ Tutorial
     Note that we will not use labels as we will generate them from the seismic data using attributes such as envelope and semblance. The original labels are not needed for this task, but you can keep them for reference if desired.
 2. Run this script to create train/val/test splits in .npy format. The train/data_train.npy file will be split into train, val while the test_once/test1_seismic.npy will be used as the test set. The output will be organized in a folder structure like:
     processed_data/
-    └── partition_method_test_first/
+    ├── partition_method_test_predefined_val_last.json
+    └── partition_method_test_predefined_val_last/
         ├── train/
         │   ├── data/
         │   ├── envelope/
