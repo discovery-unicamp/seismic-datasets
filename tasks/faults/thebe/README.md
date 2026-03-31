@@ -4,8 +4,9 @@ This task addresses binary semantic segmentation of seismic data, with the objec
 
 For this task, we use the Thebe dataset [3], a publicly available benchmark specifically designed for seismic fault detection. The dataset consists of nine labeled seismic volumes for training, two for validation, and three for testing, following a predefined and fixed data split. Each volume is accompanied by a three-dimensional binary fault annotation.
 
-We adopt a preprocessing pipeline similar to that of An et al. [4], in which the 3D seismic volumes are sliced along the first spatial direction to generate two-dimensional sections. From each section, patches of size $96 \times 96$ pixels are extracted using a stride of 48 pixels in both spatial dimensions. To mitigate class imbalance, we only keep patches containing at least 3% fault pixels, while patches dominated by background are discarded. 
-No additional preprocessing is applied, and all extracted patches are stored as individual NumPy arrays within a standardized directory structure. 
+We adopt a preprocessing pipeline similar to that of An et al. [4], in which the 3D seismic volumes are sliced along the first spatial direction to generate two-dimensional sections. From each section, patches of size $96 \times 96$ pixels are extracted using a stride of 48 pixels in both spatial dimensions. To mitigate class imbalance in training, we only keep patches containing at least 3% fault pixels, while patches dominated by background are discarded for the train and val splits.
+For the test split, for every five 2D panels, we select one, and the whole panel is stored, as no patches are discarded, allowing us to perform the extraction on the fly.
+No additional preprocessing is applied, and all extracted patches and panels are stored as individual NumPy arrays within a standardized directory structure.
 
 This folder contains scripts to convert Thebe into the processed format used by this repository.
 
@@ -56,10 +57,11 @@ What this script does:
 - Reads predefined train/val/test splits from the original dataset
 - Pairs seis*.npz and fault*.npz files
 - Reorders dimensions from Y, X, Z to Y, Z, X for storage
-- Pads data and labels with zeros (centered in height and width) so spatial dimensions are multiples of patch_size
-- Extracts 2D patches from each section
+- Computes statistics (max, min, mean, std) for each panel, in order to enable MinMax and Z-norm normalizations by panel. 
+- Pads data and labels using 'reflect' (centered in height and width) so spatial dimensions are compatible with the selected patch_size and patch_stride.
+- Extracts 2D patches from each section for train/val split, while keeping the whole panel for test split (test split is sampled every 5 panels).
 - Keeps train/val patches with at least mask_percentage positive label ratio
-- Keeps all test patches (no mask_percentage filtering in test)
+- Keeps the whole test panel
 - Saves data/label pairs as .npy files
 - Saves dataset statistics in JSON
 
@@ -90,7 +92,7 @@ Select specific filenames:
 python plot_dataset.py \
     --processed_dir processed_data/partition_method_predefined \
     --split train \
-    --filenames 0001_0000_0000_0000 0003_0010_0048_0096 \
+    --filenames 0155/0672_0144 0634/1056_0480 \
     --output_dir figures/selected_samples
 ```
 
@@ -109,6 +111,9 @@ Convenience script:
 ```bash
 bash plot_some_samples.sh
 ```
+
+Note: For this dataset, we plot the whole panels for the test partition, but when loading them with the 
+specialized reader, these panels will be subdivided into patches.
 
 ## Supported Partition Methods
 
