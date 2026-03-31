@@ -17,10 +17,10 @@ python create_dataset.py \
     --mask_percentage 0.03
 """
 
-from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -110,6 +110,7 @@ def pad_volume_to_multiple(
     label: np.ndarray,
     patch_size: int,
     patch_stride: int,
+    split_name: str,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Pad data and label volumes to multiples of patch size.
 
@@ -123,6 +124,10 @@ def pad_volume_to_multiple(
         Label volume aligned with ``data``.
     patch_size : int
         Patch side length used during extraction.
+    split_name : str
+        Name of the current data split (e.g., "train", "val", "test").
+        If "test", additional padding is applied to ensure at least two predictions
+        for each pixel of the valid region.
 
     Returns
     -------
@@ -144,10 +149,41 @@ def pad_volume_to_multiple(
     pad_left = total_pad_w // 2
     pad_right = total_pad_w - pad_left
 
-    pad_spec = ((0, 0), (pad_top, pad_bottom), (pad_left, pad_right))
+    if split_name == "test":
+        # Test split is padded differently (additional 'patch_stride' pixels on each side)
+        # probably to ensure at least two predictions for each pixel of the whole valid region
+        pad_spec = ((0, 0), (pad_top + patch_stride, pad_bottom + patch_stride), (pad_left + patch_stride, pad_right+ patch_stride))
+    else:
+        pad_spec = ((0, 0), (pad_top, pad_bottom), (pad_left, pad_right))
     padded_data = np.pad(data, pad_spec, mode="reflect")
     padded_label = np.pad(label, pad_spec, mode="reflect")
     return padded_data, padded_label
+
+def extract_panels(
+    data: np.ndarray,
+    label: np.ndarray,
+    **kwargs,
+) -> tuple[list[np.ndarray], list[np.ndarray], list[list[int]]]:
+    """Extract 2D panels from the original 3D volumes to get the Test Split.
+
+
+    Returns
+    -------
+    tuple[list[np.ndarray], list[np.ndarray], list[list[int]]]
+        Data patches, label patches, and patch ids.
+    """
+    data_patches: list[np.ndarray] = []
+    label_patches: list[np.ndarray] = []
+    names: list[list[int]] = []
+
+    for section_idx in range(0, data.shape[0], 5):
+        data_patch = data[section_idx, :, :]
+        label_patch = label[section_idx, :, :]
+        data_patches.append(data_patch)
+        label_patches.append(label_patch)
+        names.append([section_idx, data.shape[1], data.shape[2]])
+
+    return data_patches, label_patches, names
 
 
 def extract_patches(
@@ -155,8 +191,8 @@ def extract_patches(
     label: np.ndarray,
     patch_size: int,
     patch_stride: int,
-    mask_percentage: float | None,
-) -> tuple[list[np.ndarray], list[np.ndarray], list[str]]:
+    mask_percentage: float,
+) -> tuple[list[np.ndarray], list[np.ndarray], list[list[int]]]:
     """Extract fixed-size patch pairs that satisfy mask coverage criteria.
 
     Parameters
@@ -175,12 +211,12 @@ def extract_patches(
 
     Returns
     -------
-    tuple[list[np.ndarray], list[np.ndarray], list[str]]
+    tuple[list[np.ndarray], list[np.ndarray], list[list[int]]]
         Data patches, label patches, and patch ids.
     """
     data_patches: list[np.ndarray] = []
     label_patches: list[np.ndarray] = []
-    names: list[str] = []
+    names: list[list[int]] = []
     pixel_th = int(patch_size * patch_size * mask_percentage) if mask_percentage is not None else 0
 
     # Slide over each 2D section and keep only informative (fault-containing) patches.
@@ -194,7 +230,7 @@ def extract_patches(
                 if positive_count >= pixel_th:
                     data_patches.append(data_patch)
                     label_patches.append(label_patch)
-                    names.append(f"{section_idx:04d}_{row:04d}_{col:04d}")
+                    names.append([section_idx, row, col])
 
     return data_patches, label_patches, names
 
@@ -299,22 +335,42 @@ def main() -> None:
             data = np.transpose(data, permute)
             label = np.transpose(label, permute)
             stats["stored_format"] = [DEFAULT_STORED_FORMAT[i] for i in permute]
+            mi = data.min(axis=(1, 2))
+            ma = data.max(axis=(1, 2))
+            mean = data.mean(axis=(1, 2))
+            std = data.std(axis=(1, 2))
+            step = 5 if split_name == "test" else 1
+            for panel in range(0, len(data), step):
+                split_index = (seismic_volume_idx-1)*100 + panel
+                panel_stats = {
+                    "split_index": int(split_index),
+                    "split": str(split_name),
+                    "min": float(mi[panel]),
+                    "max": float(ma[panel]),
+                    "mean": float(mean[panel]),
+                    "std": float(std[panel]),
+                    "seismic_volume_idx": int(seismic_volume_idx),
+                    "relative_idx": int(panel),
+                }
+                os.makedirs(output_data_dir / f"{split_index:04d}", exist_ok=True)
+                os.makedirs(output_label_dir / f"{split_index:04d}", exist_ok=True)
+                with open(output_data_dir / f"{split_index:04d}/.stats.json", "w", encoding="utf-8") as handle:
+                    json.dump(panel_stats, handle, indent=4)
+                
 
             # Pad each volume to guarantee full patch coverage at image borders.
-            data, label = pad_volume_to_multiple(data, label, args.patch_size, args.patch_stride)
-
-            # Keep all test patches; apply mask filtering only on train/val.
-            split_mask_threshold = None if split_name == "test" else args.mask_percentage
-            data_patches, label_patches, names = extract_patches(
-                data,
-                label,
-                args.patch_size,
-                args.patch_stride,
-                split_mask_threshold,
+            data, label = pad_volume_to_multiple(data, label, args.patch_size, args.patch_stride, split_name)
+            extraction_fn = extract_panels if split_name == "test" else extract_patches
+            data_patches, label_patches, names = extraction_fn(
+                data=data,
+                label=label,
+                patch_size=args.patch_size,
+                patch_stride=args.patch_stride,
+                mask_percentage=args.mask_percentage,
             )
             all_data_patches.extend(data_patches)
             all_label_patches.extend(label_patches)
-            all_names.extend([f"{seismic_volume_idx:04d}_{name}" for name in names])
+            all_names.extend([[(seismic_volume_idx-1)*100 + name[0], name[1], name[2]] for name in names])
             print(f"Extracted {len(data_patches)} patches from {data_file.name}")
         print(f"Split {split_name} has {len(all_data_patches)} patches in total.")
 
@@ -323,10 +379,17 @@ def main() -> None:
         npy_label_patches = np.array(all_label_patches)
         stats[f"split_{split_name}"] = get_statistics(npy_data_patches, npy_label_patches)
 
-        for idx, sample_name in enumerate(all_names):
-            np.save(output_data_dir / f"{sample_name}.npy", npy_data_patches[idx])
-            np.save(output_label_dir / f"{sample_name}.npy", npy_label_patches[idx])
+        index = []
 
+        for idx, sample_name in enumerate(all_names):
+            file_path = os.path.join(f"{sample_name[0]:04d}", f"{sample_name[1]:04d}_{sample_name[2]:04d}.npy")
+            np.save(output_data_dir / file_path, npy_data_patches[idx])
+            np.save(output_label_dir / file_path, npy_label_patches[idx])
+            index.append(file_path)
+        with open(output_data_dir / ".index.json", "w", encoding="utf-8") as handle:
+            json.dump(index, handle, indent=4)
+        with open(output_label_dir / ".index.json", "w", encoding="utf-8") as handle:
+            json.dump(index, handle, indent=4)
         print(f"Saved {len(all_names)} patches to {output_split_dir}")
 
     print("Step 4/4 - Save statistics")
