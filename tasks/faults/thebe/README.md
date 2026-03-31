@@ -5,7 +5,7 @@ This task addresses binary semantic segmentation of seismic data, with the objec
 For this task, we use the Thebe dataset [3], a publicly available benchmark specifically designed for seismic fault detection. The dataset consists of nine labeled seismic volumes for training, two for validation, and three for testing, following a predefined and fixed data split. Each volume is accompanied by a three-dimensional binary fault annotation.
 
 We adopt a preprocessing pipeline similar to that of An et al. [4], in which the 3D seismic volumes are sliced along the first spatial direction to generate two-dimensional sections. From each section, patches of size $96 \times 96$ pixels are extracted using a stride of 48 pixels in both spatial dimensions. To mitigate class imbalance in training, we only keep patches containing at least 3% fault pixels, while patches dominated by background are discarded for the train and val splits.
-For the test split, we select a 2D panel for every 5, and as no patches are discarded, we store the whole 2D panel and patches are extracted on the fly.
+For the test split, for every five 2D panels, we select one, and the whole panel is stored, as no patches are discarded, allowing us to perform the extraction on the fly.
 No additional preprocessing is applied, and all extracted patches and panels are stored as individual NumPy arrays within a standardized directory structure.
 
 This folder contains scripts to convert Thebe into the processed format used by this repository.
