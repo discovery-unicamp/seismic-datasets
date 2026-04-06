@@ -304,19 +304,21 @@ def main() -> None:
         f"Loaded raw shapes: train_data={train_data.shape}, test_data={test_data.shape}"
     )
 
-    print("Step 2/6 - Reorder dimensions for storage")
+    print("Step 2/6 - Calculating attributes for train and test data...")
+    train_attributes = calculate_attributes(train_data, args.attributes)
+    test_attributes = calculate_attributes(test_data, args.attributes)
+
+    print("Step 3/6 - Reorder dimensions for storage")
     # Reorder once so each saved slice is indexed along X for downstream readers.
     permute = (0, 2, 1)  # Z, X, Y -> X, Z, Y
     train_data = np.transpose(train_data, permute)
     test_data = np.transpose(test_data, permute)
+    train_attributes = {attr: np.transpose(arr, permute) for attr, arr in train_attributes.items()}
+    test_attributes = {attr: np.transpose(arr, permute) for attr, arr in test_attributes.items()}
     stored_format = [DEFAULT_STORED_FORMAT[i] for i in permute]
     print(
         f"Stored shapes: train_data={train_data.shape}, test_data={test_data.shape}, format={stored_format}"
     )
-
-    print("Step 3/6 - Calculating attributes for train and test data...")
-    train_attributes = calculate_attributes(train_data, args.attributes)
-    test_attributes = calculate_attributes(test_data, args.attributes)
 
     print("Step 4/6 - Splitting data and labels into train/val/test sets...")
     # For this partition method, we will use the entire test data as the test set and
