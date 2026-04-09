@@ -9,7 +9,7 @@
         "--gpus",       // Enable all GPUs
         "all",
         "--shm-size",   // Set shared memory for process communication to 1G
-        "1g",
+        "16g",
         "--ulimit",
         "memlock=-1",
         "--ulimit",
