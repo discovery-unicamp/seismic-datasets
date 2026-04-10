@@ -93,8 +93,8 @@ DATASET_SPECS: dict[tuple[str, str], DatasetSpec] = {
         "channel_identification",
         "cigChannel",
     ): DatasetSpec(
-        task_type="multiclass",
-        num_classes=10,
+        task_type="binary",
+        num_classes=1,
         default_partition="partition_method_random",
         data_sort_method=["text"],
         label_sort_method=["text"],
