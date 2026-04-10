@@ -232,6 +232,11 @@ def search_best_threshold(
     logits:   (N, H, W)
     targets:  (N, H, W), binary
     """
+    if logits.ndim == 4 and logits.shape[1] == 1:
+        logits = logits.squeeze(1)
+    if targets.ndim == 4 and targets.shape[1] == 1:
+        targets = targets.squeeze(1)
+
     if thresholds is None:
         thresholds = torch.linspace(0.05, 0.95, 19)  # 0.05 to 0.95 with step of 0.05
 
@@ -267,16 +272,28 @@ def compute_binary_segmentation_metrics(
     threshold: float,
     device: Optional[str] = None,
     apply_sigmoid: bool = True,
+    auprc_thresholds: Optional[int] = 100,
 ) -> Dict[str, float]:
     """
     logits:  (N, H, W)
     targets: (N, H, W)
     """
+    if logits.ndim == 4 and logits.shape[1] == 1:
+        logits = logits.squeeze(1)
+    if targets.ndim == 4 and targets.shape[1] == 1:
+        targets = targets.squeeze(1)
+
     device = torch.device(device) if device is not None else logits.device
     if apply_sigmoid:
         probs = torch.sigmoid(logits)
+    else:
+        probs = logits
     preds = (probs >= threshold).long()
     targets = targets.long()
+
+    preds = preds.to(device)
+    targets = targets.to(device)
+    probs = probs.to(device)
 
     metric_fns = {
         "pixel_accuracy": torchmetrics.classification.BinaryAccuracy().to(device),
@@ -286,7 +303,10 @@ def compute_binary_segmentation_metrics(
         "dice_f1": torchmetrics.classification.BinaryF1Score().to(device),
         "iou_jaccard": torchmetrics.classification.BinaryJaccardIndex().to(device),
         "mcc": torchmetrics.classification.BinaryMatthewsCorrCoef().to(device),
-        "auprc": torchmetrics.classification.BinaryAveragePrecision().to(device),
+        # Use a binned approximation to keep memory bounded on large volumes.
+        "auprc": torchmetrics.classification.BinaryAveragePrecision(
+            thresholds=auprc_thresholds
+        ).to(device),
     }
 
     metrics = {}
