@@ -1,12 +1,12 @@
-"""Create the processed cgiChannel channels dataset.
+"""Create the processed cigChannel channels dataset.
 
 Tutorial
 --------
 1. Put original files in the input folder:
-   - data/original/cgiChannel/Assorted_Channel_Seismic_300-349
-   - data/original/cgiChannel/Assorted_Channel_Seismic_350-399
-   - data/original/cgiChannel/Assorted_Channel_Labels_300-349
-   - data/original/cgiChannel/Assorted_Channel_Labels_350-399  
+   - data/original/cigChannel/Assorted_Channel_Seismic_300-349
+   - data/original/cigChannel/Assorted_Channel_Seismic_350-399
+   - data/original/cigChannel/Assorted_Channel_Labels_300-349
+   - data/original/cigChannel/Assorted_Channel_Labels_350-399
 2. Run create_dataset.py to generate train/val/test splits in the output folder.
 3. Use plot_dataset.py to visualize generated samples.
 """
@@ -22,8 +22,6 @@ from sklearn.model_selection import train_test_split
 from tqdm import tqdm
 
 DEFAULT_STORED_FORMAT = ["X", "Y", "Z"]
-
-
 
 
 def _default_stats(data: np.ndarray) -> dict[str, float | str | list[int]]:
@@ -84,31 +82,21 @@ def get_statistics(data: np.ndarray, label: np.ndarray) -> dict[str, dict[str, o
 
 
 def load_data(data_path: Path, shape=(256, 256, 256), dtype=np.float32) -> np.ndarray:
-    print(f"Loading .dat files from {data_path} with expected shape {shape}...", end=" ", flush=True)
+    print(
+        f"Loading .dat files from {data_path} with expected shape {shape}...",
+        end=" ",
+        flush=True,
+    )
     data = {}
     for d_path in data_path.glob("*.dat"):
         d = np.fromfile(d_path, dtype=dtype).reshape(shape)
         data[d_path.stem] = d
     print("Done.")
     return data
-        
+
 
 def remap_labels(arr: np.ndarray) -> np.ndarray:
-    labels_map = {
-        0: 0,
-        101: 1,
-        102: 2,
-        103: 3,
-        104: 4,
-        201: 5,
-        202: 6,
-        203: 7,
-        204: 8,
-        301: 9,
-    }
-    arr = np.vectorize(labels_map.get)(arr)
-    return arr
-
+    return (arr != 0).astype(np.uint8)
 
 
 def random_split(
@@ -117,17 +105,20 @@ def random_split(
     test_ratio: float,
     seed: int,
 ) -> dict[str, list[str]]:
-    """Split files into train/validation/test subsets.
-    """
+    """Split files into train/validation/test subsets."""
     print("Performing random split...", end=" ", flush=True)
-    files_temp, files_test = train_test_split(files, test_size=test_ratio, random_state=seed)
+    files_temp, files_test = train_test_split(
+        files, test_size=test_ratio, random_state=seed
+    )
     val_size_adjusted = val_ratio / (1 - test_ratio)
     files_train, files_val = train_test_split(
         files_temp,
         test_size=val_size_adjusted,
         random_state=seed,
     )
-    print(f"There are {len(files_train)} train, {len(files_val)} val, and {len(files_test)} test files.")
+    print(
+        f"There are {len(files_train)} train, {len(files_val)} val, and {len(files_test)} test files."
+    )
     print(f"Selected files (train): {sorted(files_train)}")
     print(f"Selected files (val): {sorted(files_val)}")
     print(f"Selected files (test): {sorted(files_test)}")
@@ -144,7 +135,7 @@ def parse_args() -> argparse.Namespace:
         Parsed CLI arguments.
     """
     parser = argparse.ArgumentParser(
-        description="Create processed cgiChannels channel dataset"
+        description="Create processed cigChannels channel dataset"
     )
     parser.add_argument(
         "--data_dir",
@@ -173,14 +164,16 @@ def parse_args() -> argparse.Namespace:
         default="random",
         help="Partitioning strategy.",
     )
-    parser.add_argument("--val_ratio", type=float, default=0.1, help="Validation ratio.")
+    parser.add_argument(
+        "--val_ratio", type=float, default=0.1, help="Validation ratio."
+    )
     parser.add_argument("--test_ratio", type=float, default=0.2, help="Test ratio.")
     parser.add_argument("--seed", type=int, default=42, help="Random seed.")
     return parser.parse_args()
 
 
 def main() -> None:
-    """Run the full cgiChannel dataset creation workflow.
+    """Run the full cigChannel dataset creation workflow.
 
     Returns
     -------
@@ -206,16 +199,20 @@ def main() -> None:
 
     for d in data_paths:
         if not d.is_dir():
-            raise ValueError(f"Data directory {d} does not exist or is not a directory.")
+            raise ValueError(
+                f"Data directory {d} does not exist or is not a directory."
+            )
     for d in label_paths:
         if not d.is_dir():
-            raise ValueError(f"Label directory {d} does not exist or is not a directory.")
+            raise ValueError(
+                f"Label directory {d} does not exist or is not a directory."
+            )
 
     data, labels = {}, {}
     for d in data_paths:
         data.update(load_data(d, shape=(256, 256, 256), dtype=np.float32))
     for d in label_paths:
-        labels.update(load_data(d, shape=(256, 256, 256), dtype=np.uint16))    
+        labels.update(load_data(d, shape=(256, 256, 256), dtype=np.uint16))
 
     # Check if data and label keys match
     if set(data.keys()) != set(labels.keys()):
@@ -226,7 +223,7 @@ def main() -> None:
 
     print(f"Loaded {len(data)} samples. Keys: {sorted(data.keys())}")
 
-    print("Step 2 - Remap labels to contiguous integers")
+    print("Step 2 - Remap labels to binary format")
     for k in sorted(labels.keys()):
         labels[k] = remap_labels(labels[k])
 
@@ -247,17 +244,28 @@ def main() -> None:
     # Create a single numpy array by stacking all samples along a new dimension
     # The data is (N, 256, 256, 256), we flatten first two dimensions to to tuen into:
     # (N*256, 256, 256) so each slice along the first dimension is indexed along X.
-    train_data = np.stack([data[k] for k in splits["train"]], axis=0).reshape(-1, 256, 256)
-    train_label = np.stack([labels[k] for k in splits["train"]], axis=0).reshape(-1, 256, 256)
+    train_data = np.stack([data[k] for k in splits["train"]], axis=0).reshape(
+        -1, 256, 256
+    )
+    train_label = np.stack([labels[k] for k in splits["train"]], axis=0).reshape(
+        -1, 256, 256
+    )
     val_data = np.stack([data[k] for k in splits["val"]], axis=0).reshape(-1, 256, 256)
-    val_label = np.stack([labels[k] for k in splits["val"]], axis=0).reshape(-1, 256, 256)
-    test_data = np.stack([data[k] for k in splits["test"]], axis=0).reshape(-1, 256, 256)
-    test_label = np.stack([labels[k] for k in splits["test"]], axis=0).reshape(-1, 256, 256)
+    val_label = np.stack([labels[k] for k in splits["val"]], axis=0).reshape(
+        -1, 256, 256
+    )
+    test_data = np.stack([data[k] for k in splits["test"]], axis=0).reshape(
+        -1, 256, 256
+    )
+    test_label = np.stack([labels[k] for k in splits["test"]], axis=0).reshape(
+        -1, 256, 256
+    )
 
-    print(f"Stacked shapes: train_data={train_data.shape}, train_label={train_label.shape}")
+    print(
+        f"Stacked shapes: train_data={train_data.shape}, train_label={train_label.shape}"
+    )
     print(f"Stacked shapes: val_data={val_data.shape}, val_label={val_label.shape}")
     print(f"Stacked shapes: test_data={test_data.shape}, test_label={test_label.shape}")
-
 
     print("Step 5 - Save processed arrays")
     for split_name, (d, l) in zip(
@@ -269,7 +277,9 @@ def main() -> None:
         split_data_dir.mkdir(parents=True, exist_ok=True)
         split_labels_dir.mkdir(parents=True, exist_ok=True)
 
-        for i in tqdm(range(d.shape[0]), desc=f"Saving {split_name} data", total=d.shape[0]):
+        for i in tqdm(
+            range(d.shape[0]), desc=f"Saving {split_name} data", total=d.shape[0]
+        ):
             np.save(split_data_dir / f"{i:05d}.npy", d[i])
             np.save(split_labels_dir / f"{i:05d}.npy", l[i])
 
@@ -285,6 +295,7 @@ def main() -> None:
         handle.write(json.dumps(stats, indent=4))
     print(f"Saved statistics to {stats_output}")
     print(f"Done. Processed dataset available at {output_partition_dir}")
+
 
 if __name__ == "__main__":
     main()

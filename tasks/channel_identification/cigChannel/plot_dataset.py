@@ -10,45 +10,20 @@ import numpy as np
 
 
 def plot_sample(data: np.ndarray, label: np.ndarray, output_file: Path, title: str) -> None:
-    """Plot one seismic sample and its binary salt mask.
+    """Plot one seismic sample and its binary mask (0/1)."""
+    fig, axes = plt.subplots(1, 2, figsize=(12, 7))
 
-    Parameters
-    ----------
-    data : np.ndarray
-        Seismic sample image.
-    label : np.ndarray
-        Binary mask image.
-    output_file : Path
-        Destination figure path.
-    title : str
-        Title suffix for panel labels.
-
-    Returns
-    -------
-    None
-        Writes figure to disk and closes it.
-    """
-    fig, axes = plt.subplots(1, 2, figsize=(12, 6))
     axes[0].imshow(data, cmap="seismic")
     axes[0].set_title(f"Data: {title}")
     axes[0].axis("off")
-    colors = [
-        "#000000",  # 0 -> black
-        "#1f77b4",  # 1
-        "#ff7f0e",  # 2
-        "#2ca02c",  # 3
-        "#d62728",  # 4
-        "#9467bd",  # 5
-        "#8c564b",  # 6
-        "#e377c2",  # 7
-        "#7f7f7f",  # 8
-        "#bcbd22",  # 9
-    ]
+
+    # Binary discrete colormap: 0 -> black, 1 -> white
+    colors = ["#000000", "#FFFFFF"]
     cmap = plt.matplotlib.colors.ListedColormap(colors)
-    im = axes[1].imshow(label, cmap=cmap, vmin=-0.5, vmax=9.5, interpolation="nearest")
+    im = axes[1].imshow(label, cmap=cmap, vmin=-0.5, vmax=1.5, interpolation="nearest")
     axes[1].set_title(f"Label: {title}")
     axes[1].axis("off")
-    plt.colorbar(im, ax=axes[1], fraction=0.046, pad=0.04, ticks=np.arange(0, 10))
+    # plt.colorbar(im, ax=axes[1], fraction=0.046, pad=0.04, ticks=[0, 1])
 
     plt.tight_layout()
     output_file.parent.mkdir(parents=True, exist_ok=True)
