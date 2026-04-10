@@ -11,11 +11,15 @@ seismic-datasets/
 ├── LICENSE
 ├── README.md
 ├── data
-
 │   ├── original
 │   │   ├── aicrowd_seamai
 │   │   │   ├── data_train.npy
 │   │   │   └── labels_train.npy
+│   │   ├── cigChannel
+│   │   │   ├── Assorted_Channel_Label_300-349
+│   │   │   ├── Assorted_Channel_Label_350-399
+│   │   │   ├── Assorted_Channel_Seismic_300-349
+│   │   │   └── Assorted_Channel_Seismic_350-399
 │   │   ├── F3
 │   │   │   └── data
 │   │   │       ├── test_once
@@ -30,6 +34,8 @@ seismic-datasets/
 │   │       ├── train
 │   │       └── val
 │   └── processed
+│       ├── channel_identification
+│       │   └── cigChannel
 │       ├── facies
 │       │   └── aicrowd_seamai
 │       ├── faults
@@ -42,6 +48,15 @@ seismic-datasets/
 │           └── seismic_super_resolution
 ├── requirements.txt
 ├── tasks
+│   ├── channel_identification
+│   │   └── cigChannel
+│   │       ├── README.md
+│   │       ├── create_dataset.py
+│   │       ├── create_partition_random.sh
+│   │       ├── examples
+│   │       ├── figures
+│   │       ├── plot_dataset.py
+│   │       └── plot_some_samples.sh
 │   ├── facies
 │   │   └── aicrowd_seamai
 │   │       ├── README.md
@@ -150,8 +165,9 @@ To process a dataset, follow these steps:
 
 | Task | Dataset | Folder | Train Example | Sample Example |
 |---|---|---|---|---|
+| Channel Identification | CIG Channel | `tasks/channel_identification/cigChannel` | [train_deeplabv3.ipynb](tasks/channel_identification/cigChannel/examples/train_deeplabv3.ipynb) | ![CIG Channel sample](tasks/channel_identification/cigChannel/figures/selected_samples/train_00000.png) |
 | Facies Segmentation | AIcrowd SEAM-AI | `tasks/facies/aicrowd_seamai` | [train_deeplabv3.ipynb](tasks/facies/aicrowd_seamai/examples/train_deeplabv3.ipynb) | ![AIcrowd SEAM-AI sample](tasks/facies/aicrowd_seamai/figures/selected_samples/train_xl_000.png) |
-| Fault Segmentation | Thebe | `tasks/faults/thebe` | [train_deeplabv3.ipynb](tasks/faults/thebe/examples/train_deeplabv3.ipynb) | ![Thebe sample](tasks/faults/thebe/figures/selected_samples/train_0001_0000_0624_0048.png) |
+| Fault Segmentation | Thebe | `tasks/faults/thebe` | [train_deeplabv3.ipynb](tasks/faults/thebe/examples/train_deeplabv3.ipynb) | ![Thebe sample](tasks/faults/thebe/figures/selected_samples/train_0000_0624_0000.png) |
 | Salt Segmentation | TGS | `tasks/salt/tgs` | [train_deeplabv3.ipynb](tasks/salt/tgs/examples/train_deeplabv3.ipynb) | ![TGS sample](tasks/salt/tgs/figures/selected_samples/train_019afb4b4e.png) |
 | Seismic Attribute Calculation | F3 | `tasks/seismic_attribute_calculation/F3` | [train_deeplabv3.ipynb](tasks/seismic_attribute_calculation/F3/examples/train_deeplabv3.ipynb) | ![F3 sample](tasks/seismic_attribute_calculation/F3/figures/selected_samples/train_000.png) |
 | Super Resolution | TGS | `tasks/super_resolution/seismic_super_resolution` | [train_deeplabv3.ipynb](tasks/super_resolution/seismic_super_resolution/examples/train_deeplabv3.ipynb) | ![Super Resolution sample](tasks/super_resolution/seismic_super_resolution/figures/selected_samples/train_0000.png) |
@@ -207,6 +223,14 @@ The dataset used for this task follows the methodology proposed by Li et al. [8]
 The dataset is composed of multiple independent 2D seismic images, allowing for a random partitioning strategy. Each sample consists of a low-resolution input of size ($128 \times 128$) pixels and a corresponding high-resolution target of size ($256 \times 256$), reflecting an upsampling factor of 2. The data is randomly split into training, validation, and test sets. This random partitioning is appropriate because the samples are extracted from different regions and volumes, reducing spatial correlation between subsets. After that, images are stored as individual NumPy arrays in a standardized directory structure, without additional preprocessing.
 
 
+### Channel Identification (Binary Segmentation)
+
+This task focuses on binary semantic segmentation of seismic data, where each pixel is assigned to either a channel or non-channel class. Channel identification requires capturing both local reflector textures and broader depositional geometry, because channels can be laterally continuous, branching, and morphologically complex across the seismic cube.
+
+For this task, we use the CIG Channel dataset [9], which provides 100 3D seismic cubes and corresponding channel labels in `.dat` format. Each cube has dimensions of `(256, 256, 256)` and is labeled with multiple channel classes. However, for our benchmark, we remap all channel labels to a single binary class (channel vs non-channel) to focus on the core segmentation challenge. This dataset was sinthetically generated using a geological process-based model and is designed to mimic real-world channel features while providing clean ground truth labels.
+
+We perform a random train/val/test split at the cube level, resulting in 70 cubes for training, 10 for validation, and 20 for testing. Each cube is then sliced into 2D images along the depth axis, yielding a large number of 2D samples for model training and evaluation. No additional preprocessing is applied, and both seismic data and labels are stored in NumPy format for efficient loading.
+
 ## References
 
 ```
@@ -221,4 +245,5 @@ for automatic fault recognition from 3d seismic datasets. Computers & Geoscience
 [6] Alaudah, Y., Michałowicz, P., Alfarraj, M. and AlRegib, G., 2019. A machine-learning benchmark for facies classification. Interpretation, 7(3), pp.SE175-SE187.
 [7] Hecker, N., Napoli, O.O., Astudillo, C.A., Navarro, J.P., Souza, A., Miranda, D., Villas, L.A. and Borin, E., 2023, October. Computing seismic attributes with deep-learning models. In 2023 International Symposium on Computer Architecture and High Performance Computing Workshops (SBAC-PADW) (pp. 31-35). IEEE.
 [8] Li, J., Wu, X. and Hu, Z., 2021. Deep learning for simultaneous seismic image super-resolution and denoising. IEEE Transactions on Geoscience and Remote Sensing, 60, pp.1-11.
+[9] Wang, G., Wu, X. and Zhang, W., 2025. cigChannel: a large-scale 3D seismic dataset with labeled paleochannels for advancing deep learning in seismic interpretation. Earth System Science Data, 17(7), pp.3447-3471.
 ```
