@@ -205,7 +205,9 @@ def squeeze_single_channel(x: torch.Tensor) -> torch.Tensor:
     if x.ndim == 4 and x.shape[1] == 1:
         return x
     if x.ndim == 4:
-        raise ValueError(f"Expected a single-channel tensor, got shape {tuple(x.shape)}")
+        raise ValueError(
+            f"Expected a single-channel tensor, got shape {tuple(x.shape)}"
+        )
     raise ValueError(f"Expected a 3D or 4D tensor, got shape {tuple(x.shape)}")
 
 
@@ -334,7 +336,9 @@ def msssim_score(
     mssim_values = (mssim_values + 1) / 2
     mcs_values = (mcs_values + 1) / 2
 
-    return torch.prod((mcs_values[:-1] ** weights[:-1]) * (mssim_values[-1] ** weights[-1]))
+    return torch.prod(
+        (mcs_values[:-1] ** weights[:-1]) * (mssim_values[-1] ** weights[-1])
+    )
 
 
 def calc_psnr_like_reference(
@@ -1188,10 +1192,18 @@ def evaluate(
         test_targets = test_targets.squeeze(1)
 
     if superres_output_shape is not None:
-        val_pred_norm, val_target_norm = normalize_pair_per_sample(val_logits, val_targets)
-        test_pred_norm, test_target_norm = normalize_pair_per_sample(test_logits, test_targets)
-        val_mse = torch.mean((val_pred_norm.float().cpu() - val_target_norm.float().cpu()) ** 2)
-        test_mse = torch.mean((test_pred_norm.float().cpu() - test_target_norm.float().cpu()) ** 2)
+        val_pred_norm, val_target_norm = normalize_pair_per_sample(
+            val_logits, val_targets
+        )
+        test_pred_norm, test_target_norm = normalize_pair_per_sample(
+            test_logits, test_targets
+        )
+        val_mse = torch.mean(
+            (val_pred_norm.float().cpu() - val_target_norm.float().cpu()) ** 2
+        )
+        test_mse = torch.mean(
+            (test_pred_norm.float().cpu() - test_target_norm.float().cpu()) ** 2
+        )
         test_mae = torch.mean(
             torch.abs(test_pred_norm.float().cpu() - test_target_norm.float().cpu())
         )
@@ -1211,7 +1223,9 @@ def evaluate(
 
     val_mse = torch.mean((val_logits.float().cpu() - val_targets.float().cpu()) ** 2)
     test_mse = torch.mean((test_logits.float().cpu() - test_targets.float().cpu()) ** 2)
-    test_mae = torch.mean(torch.abs(test_logits.float().cpu() - test_targets.float().cpu()))
+    test_mae = torch.mean(
+        torch.abs(test_logits.float().cpu() - test_targets.float().cpu())
+    )
     return {
         "val_mse": float(val_mse.item()),
         "test_mse": float(test_mse.item()),
@@ -1239,9 +1253,7 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Model architecture to use.",
     )
-    parser.add_argument(
-        "--task", default=None, help="Task name (e.g. faults, facies)."
-    )
+    parser.add_argument("--task", default=None, help="Task name (e.g. faults, facies).")
     parser.add_argument(
         "--dataset", default=None, help="Dataset name (e.g. thebe, tgs)."
     )
@@ -1520,7 +1532,9 @@ def main() -> None:
             args.progress_bar_refresh_rate > 0 and fast_dev_run is False
         )
         if enable_progress_bar:
-            callbacks.append(TQDMProgressBar(refresh_rate=args.progress_bar_refresh_rate))
+            callbacks.append(
+                TQDMProgressBar(refresh_rate=args.progress_bar_refresh_rate)
+            )
 
         best_checkpoint: ModelCheckpoint | None = None
         last_checkpoint: ModelCheckpoint | None = None
@@ -1585,7 +1599,9 @@ def main() -> None:
         trainer_params = {
             "max_epochs": args.max_epochs,
             "logger": (not evaluate_only) and (not args.disable_logger),
-            "enable_checkpointing": args.enable_checkpointing and fast_dev_run is False and not evaluate_only,
+            "enable_checkpointing": args.enable_checkpointing
+            and fast_dev_run is False
+            and not evaluate_only,
             "accelerator": args.accelerator,
             "devices": devices,
             "precision": precision,
@@ -1612,9 +1628,11 @@ def main() -> None:
             trainer.fit(
                 model,
                 data_module,
-                ckpt_path=str(args.resume_from_checkpoint)
-                if args.resume_from_checkpoint is not None
-                else None,
+                ckpt_path=(
+                    str(args.resume_from_checkpoint)
+                    if args.resume_from_checkpoint is not None
+                    else None
+                ),
             )
 
         if args.step in {"evaluate", "train-evaluate"}:
@@ -1683,7 +1701,11 @@ def main() -> None:
                     )
                     results[f"checkpoint_{checkpoint_name}"] = checkpoint_results
 
-        if fast_dev_run is False and args.step in {"evaluate", "train-evaluate"} and not evaluate_only:
+        if (
+            fast_dev_run is False
+            and args.step in {"evaluate", "train-evaluate"}
+            and not evaluate_only
+        ):
             print("\nEvaluation Results")
             for model_name, model_results in results.items():
                 print(f"\n[{model_name}]")
@@ -1691,7 +1713,9 @@ def main() -> None:
                     print(f"{key:20s}: {value:.6f}")
 
             results_yaml = log_dir / "results.yaml"
-            _save_yaml(results_yaml, {k: _serialize_for_yaml(v) for k, v in results.items()})
+            _save_yaml(
+                results_yaml, {k: _serialize_for_yaml(v) for k, v in results.items()}
+            )
             print(f"\nSaved results to: {results_yaml}")
 
             if args.results_output is not None:

@@ -17,9 +17,18 @@ class SuperResolutionDataModule(DeepRockDataModule):
         "seismic_super_resolution": {
             "partition": "partition_method_random",
             "readers": {
-                "train": ((NumpyFolderReader, dict(sort_method=["text"])), (NumpyFolderReader, dict(sort_method=["text"]))),
-                "test": ((NumpyFolderReader, dict(sort_method=["text"])), (NumpyFolderReader, dict(sort_method=["text"]))),
-                "val": ((NumpyFolderReader, dict(sort_method=["text"])), (NumpyFolderReader, dict(sort_method=["text"]))),
+                "train": (
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                ),
+                "test": (
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                ),
+                "val": (
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                ),
             },
             "data_transforms": TransformPipeline([CastTo("float32")]),
             "label_transforms": TransformPipeline([CastTo("float32")]),
@@ -29,7 +38,7 @@ class SuperResolutionDataModule(DeepRockDataModule):
     norm_label = False
     task = "super_resolution"
     task_type = "regression"
-    
+
     @classmethod
     def metrics(cls):
         return compute_binary_segmentation_metrics
@@ -39,7 +48,9 @@ def squeeze_channel_if_needed(x: torch.Tensor) -> torch.Tensor:
     if x.dim() == 3:
         x = x.unsqueeze(1)
     elif x.dim() == 4 and x.size(1) != 1:
-        raise ValueError(f"Expected a single channel tensor, got shape {tuple(x.shape)}")
+        raise ValueError(
+            f"Expected a single channel tensor, got shape {tuple(x.shape)}"
+        )
     return x
 
 
@@ -48,13 +59,22 @@ def normalize_pair_per_sample(
     target: torch.Tensor,
     eps: float = 1e-6,
     return_params: bool = False,
-) -> tuple[torch.Tensor, torch.Tensor] | tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> (
+    tuple[torch.Tensor, torch.Tensor]
+    | tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
+):
     pred = squeeze_channel_if_needed(pred)
     target = squeeze_channel_if_needed(target)
 
     reduce_dims = (1, 2, 3)
-    pair_max = torch.maximum(pred.amax(dim=reduce_dims, keepdim=True), target.amax(dim=reduce_dims, keepdim=True))
-    pair_min = torch.minimum(pred.amin(dim=reduce_dims, keepdim=True), target.amin(dim=reduce_dims, keepdim=True))
+    pair_max = torch.maximum(
+        pred.amax(dim=reduce_dims, keepdim=True),
+        target.amax(dim=reduce_dims, keepdim=True),
+    )
+    pair_min = torch.minimum(
+        pred.amin(dim=reduce_dims, keepdim=True),
+        target.amin(dim=reduce_dims, keepdim=True),
+    )
     denom = torch.clamp(pair_max - pair_min, min=eps)
 
     pred_norm = (pred - pair_min) / denom
@@ -65,9 +85,11 @@ def normalize_pair_per_sample(
     return pred_norm, target_norm
 
 
-def create_gaussian_window(window_size: int, channel: int, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
+def create_gaussian_window(
+    window_size: int, channel: int, device: torch.device, dtype: torch.dtype
+) -> torch.Tensor:
     coords = torch.arange(window_size, device=device, dtype=dtype) - (window_size // 2)
-    g = torch.exp(-(coords ** 2) / (2 * (1.5 ** 2)))
+    g = torch.exp(-(coords**2) / (2 * (1.5**2)))
     g = g / g.sum()
     window_2d = torch.outer(g, g).unsqueeze(0).unsqueeze(0)
     return window_2d.expand(channel, 1, window_size, window_size).contiguous()
@@ -104,7 +126,9 @@ def ssim_score(
     c2 = (0.03 * data_range) ** 2
 
     cs = (2 * sigma_xy + c2) / (sigma_x2 + sigma_y2 + c2 + eps)
-    ssim_map = ((2 * mu_xy + c1) * (2 * sigma_xy + c2)) / ((mu_x2 + mu_y2 + c1) * (sigma_x2 + sigma_y2 + c2) + eps)
+    ssim_map = ((2 * mu_xy + c1) * (2 * sigma_xy + c2)) / (
+        (mu_x2 + mu_y2 + c1) * (sigma_x2 + sigma_y2 + c2) + eps
+    )
 
     if size_average:
         ssim_val = ssim_map.mean()
@@ -129,13 +153,20 @@ def msssim_score(
     x = squeeze_channel_if_needed(x)
     y = squeeze_channel_if_needed(y)
 
-    weights = torch.tensor([0.0448, 0.2856, 0.3001, 0.2363, 0.1333], device=x.device, dtype=x.dtype)
+    weights = torch.tensor(
+        [0.0448, 0.2856, 0.3001, 0.2363, 0.1333], device=x.device, dtype=x.dtype
+    )
     mssim_vals = []
     mcs_vals = []
 
     for _ in range(len(weights)):
         sim, cs = ssim_score(
-            x, y, window_size=window_size, data_range=data_range, size_average=size_average, full=True
+            x,
+            y,
+            window_size=window_size,
+            data_range=data_range,
+            size_average=size_average,
+            full=True,
         )
         mssim_vals.append(sim)
         mcs_vals.append(cs)
@@ -150,7 +181,9 @@ def msssim_score(
         mssim_vals = (mssim_vals + 1) / 2
         mcs_vals = (mcs_vals + 1) / 2
 
-    output = torch.prod((mcs_vals[:-1] ** weights[:-1]) * (mssim_vals[-1] ** weights[-1]))
+    output = torch.prod(
+        (mcs_vals[:-1] ** weights[:-1]) * (mssim_vals[-1] ** weights[-1])
+    )
     return output
 
 

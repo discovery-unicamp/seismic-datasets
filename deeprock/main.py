@@ -18,25 +18,37 @@ from deeprock.datamodules import (
     FaultsDataModule,
     SaltDataModule,
     SeismicAttributeDataModule,
-    SuperResolutionDataModule
+    SuperResolutionDataModule,
 )
 from deeprock.model import DeepRockModel
 from deeprock.prediction_heads.linear import LinearSegmentationHead
 
-
 TASKS: Dict[str, Tuple[Callable[..., DeepRockDataModule], Dict[str, Any]]] = {
-    "channel_identification:cigChannel": (ChannelIdentificationDataModule, {"dataset": "cigChannel"}),
+    "channel_identification:cigChannel": (
+        ChannelIdentificationDataModule,
+        {"dataset": "cigChannel"},
+    ),
     "facies:aicrowd_seamai": (FaciesDataModule, {"dataset": "aicrowd_seamai"}),
     "faults:thebe": (FaultsDataModule, {"dataset": "thebe"}),
     "salt:tgs": (SaltDataModule, {"dataset": "tgs"}),
-    "seismic_attribute_computation:F3:envelope": (SeismicAttributeDataModule, {"dataset": "F3", "attribute": "envelope"}),
-    "seismic_attribute_computation:F3:semblance": (SeismicAttributeDataModule, {"dataset": "F3", "attribute": "semblance"}),
-    "super_resolution:seismic_super_resolution": (SuperResolutionDataModule, {"dataset": "seismic_super_resolution"})
+    "seismic_attribute_computation:F3:envelope": (
+        SeismicAttributeDataModule,
+        {"dataset": "F3", "attribute": "envelope"},
+    ),
+    "seismic_attribute_computation:F3:semblance": (
+        SeismicAttributeDataModule,
+        {"dataset": "F3", "attribute": "semblance"},
+    ),
+    "super_resolution:seismic_super_resolution": (
+        SuperResolutionDataModule,
+        {"dataset": "seismic_super_resolution"},
+    ),
 }
 
 PREDICTION_HEADS: Dict[str, Callable[..., nn.Module]] = {
     "linear": LinearSegmentationHead
 }
+
 
 def checkpointing_callbacks(ckpt_path: Path):
     checkpoint_val = ModelCheckpoint(
@@ -45,7 +57,7 @@ def checkpointing_callbacks(ckpt_path: Path):
         monitor="val_loss",
         mode="min",
         save_top_k=1,
-        save_last=False
+        save_last=False,
     )
     checkpoint_train = ModelCheckpoint(
         dirpath=ckpt_path,
@@ -65,82 +77,83 @@ def checkpointing_callbacks(ckpt_path: Path):
 
 
 def eval_checkpoint(
-        model: DeepRockModel,
-        datamodule: DeepRockDataModule,
-        checkpoint: Path,
-        logs_dir: Path,
-        run_name: str,
-        device: Literal["cpu", "gpu"] = "gpu",
-    ):
-        logger = CSVLogger(
-            save_dir=logs_dir, 
-            version=run_name
-        )
-        test_trainer = L.Trainer(accelerator=device, logger=logger)
+    model: DeepRockModel,
+    datamodule: DeepRockDataModule,
+    checkpoint: Path,
+    logs_dir: Path,
+    run_name: str,
+    device: Literal["cpu", "gpu"] = "gpu",
+):
+    logger = CSVLogger(save_dir=logs_dir, version=run_name)
+    test_trainer = L.Trainer(accelerator=device, logger=logger)
 
-        test_trainer.test(model, datamodule=datamodule, ckpt_path=checkpoint)
+    test_trainer.test(model, datamodule=datamodule, ckpt_path=checkpoint)
 
 
-def vit_adapter(backbone: nn.Module, input_data: torch.Tensor, task_type: str) -> torch.Tensor:
+def vit_adapter(
+    backbone: nn.Module, input_data: torch.Tensor, task_type: str
+) -> torch.Tensor:
     x = backbone.forward_features(input_data)
     if task_type == "classification":
         x = x["x_norm_clstoken"]
-    else: # regression and segmentation use patch tokens and not CLS tokens
-        x = x["x_norm_patchtokens"] # B, H_patches*W_patches, N
+    else:  # regression and segmentation use patch tokens and not CLS tokens
+        x = x["x_norm_patchtokens"]  # B, H_patches*W_patches, N
         H, W = input_data.shape[-2:]
         H_patches, W_patches = (
             H // backbone.patch_size,
             W // backbone.patch_size,
         )
-        x = torch.transpose(x, -2, -1) # B, N, H_patches*W_patches
-        x = x.view(*x.shape[:-1], H_patches, W_patches).contiguous() # B, N, H_patches, W_patches
+        x = torch.transpose(x, -2, -1)  # B, N, H_patches*W_patches
+        x = x.view(
+            *x.shape[:-1], H_patches, W_patches
+        ).contiguous()  # B, N, H_patches, W_patches
     return x
 
-def benchmark(
-        backbone: nn.Module,
-        task: str,
-        root_dir: Path,
-        logs_dir: Path,
-        prediction_head: Union[Literal["linear"], nn.Module] = "linear",
-        backbone_adapter: Optional[Callable] = None,
-        epochs: int = 100,
-        learning_rate: Union[float, Tuple[float, float]] = 1e-4,
-        freeze_backbone: bool = False,
-        optimizer: type = torch.optim.Adam,
-        norm: Optional[Literal["znorm", "clipnorm"]] = None,
-        model_resolution: Optional[int] = None,
-        patch_size: Optional[Tuple[int, int]] = None,
-        channels: int = 3,
-        enforce_interpolation: bool = True,
-        device: Literal["cpu", "gpu"] = "gpu",
-):
-    """
 
-    """
+def benchmark(
+    backbone: nn.Module,
+    task: str,
+    root_dir: Path,
+    logs_dir: Path,
+    prediction_head: Union[Literal["linear"], nn.Module] = "linear",
+    backbone_adapter: Optional[Callable] = None,
+    epochs: int = 100,
+    learning_rate: Union[float, Tuple[float, float]] = 1e-4,
+    freeze_backbone: bool = False,
+    optimizer: type = torch.optim.Adam,
+    norm: Optional[Literal["znorm", "clipnorm"]] = None,
+    model_resolution: Optional[int] = None,
+    patch_size: Optional[Tuple[int, int]] = None,
+    channels: int = 3,
+    enforce_interpolation: bool = True,
+    device: Literal["cpu", "gpu"] = "gpu",
+):
+    """ """
 
     selected_task = TASKS.get(task)
     if selected_task is None:
-        raise ValueError(f"Invalid task: {task}! Task must be one of the following: {', '.join(TASKS)}")
-    
+        raise ValueError(
+            f"Invalid task: {task}! Task must be one of the following: {', '.join(TASKS)}"
+        )
+
     datamodule = selected_task[0](
         root_dir=root_dir,
         norm=norm,
         model_resolution=model_resolution,
         patch_size=patch_size,
         channels=channels,
-        **selected_task[1]
+        **selected_task[1],
     )
 
     datamodule.setup()
 
-    
     meta_data = torch.from_numpy(datamodule.train_dataset[0][0]).unsqueeze(0).to("meta")
     meta_backbone = copy.deepcopy(backbone).to("meta")
     meta_output = (
-            meta_backbone(meta_data)
-            if backbone_adapter is None else 
-            backbone_adapter(meta_backbone, meta_data, datamodule.task_type)
-        )
+        meta_backbone(meta_data)
+        if backbone_adapter is None
+        else backbone_adapter(meta_backbone, meta_data, datamodule.task_type)
+    )
     if isinstance(prediction_head, nn.Module):
         meta_ph = copy.deepcopy(prediction_head).to("meta")
         try:
@@ -160,11 +173,12 @@ def benchmark(
     elif len(learning_rate) == 1:
         learning_rate = [learning_rate[0], learning_rate[0]]
     elif len(learning_rate) > 2:
-        raise ValueError("At most 2 learning rate values can be provided! One for the backbone and the second one for the prediction_head")
+        raise ValueError(
+            "At most 2 learning rate values can be provided! One for the backbone and the second one for the prediction_head"
+        )
 
     if freeze_backbone:
         learning_rate[0] = 0
-
 
     model = DeepRockModel(
         backbone=backbone,
@@ -182,7 +196,9 @@ def benchmark(
     logs_dir = Path(logs_dir) / os.path.join(*task.lower().split(":"))
     ckpt_dir = logs_dir / "checkpoints"
     CSVlogger = CSVLogger(save_dir=logs_dir, version="train")
-    checkpoint_val, checkpoint_train, checkpoint_last = checkpointing_callbacks(ckpt_dir)
+    checkpoint_val, checkpoint_train, checkpoint_last = checkpointing_callbacks(
+        ckpt_dir
+    )
 
     trainer = L.Trainer(
         max_epochs=epochs,
@@ -195,11 +211,32 @@ def benchmark(
     trainer.fit(model, datamodule)
 
     # Test Last Checkpoint
-    eval_checkpoint(model, datamodule, checkpoint_last.last_model_path, logs_dir, "last", device=device)
+    eval_checkpoint(
+        model,
+        datamodule,
+        checkpoint_last.last_model_path,
+        logs_dir,
+        "last",
+        device=device,
+    )
     # Test Best Val Loss
-    eval_checkpoint(model, datamodule, checkpoint_val.best_model_path, logs_dir, "best_val", device=device)
+    eval_checkpoint(
+        model,
+        datamodule,
+        checkpoint_val.best_model_path,
+        logs_dir,
+        "best_val",
+        device=device,
+    )
     # Test Best Train Loss
-    eval_checkpoint(model, datamodule, checkpoint_train.best_model_path, logs_dir, "best_train", device=device)
+    eval_checkpoint(
+        model,
+        datamodule,
+        checkpoint_train.best_model_path,
+        logs_dir,
+        "best_train",
+        device=device,
+    )
 
 
 if __name__ == "__main__":

@@ -16,9 +16,18 @@ class ChannelIdentificationDataModule(DeepRockDataModule):
         "cigChannel": {
             "partition": "partition_method_random",
             "readers": {
-                "train": ((NumpyFolderReader, dict(sort_method=["text"])), (NumpyFolderReader, dict(sort_method=["text"]))),
-                "test": ((NumpyFolderReader, dict(sort_method=["text"])), (NumpyFolderReader, dict(sort_method=["text"]))),
-                "val": ((NumpyFolderReader, dict(sort_method=["text"])), (NumpyFolderReader, dict(sort_method=["text"]))),
+                "train": (
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                ),
+                "test": (
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                ),
+                "val": (
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                ),
             },
             "data_transforms": TransformPipeline([CastTo("float32")]),
             "label_transforms": TransformPipeline([to_binary_mask, CastTo("float32")]),

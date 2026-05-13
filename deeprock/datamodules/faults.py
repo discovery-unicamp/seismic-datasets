@@ -32,23 +32,23 @@ class FaultsDataModule(DeepRockDataModule):
             self.patch_size = (96, 96)
         return super().get_dataset(stage)
 
-    
     @classmethod
     def metrics(cls):
         return compute_binary_segmentation_metrics
-    
+
     @classmethod
     def loss(cls):
         return BCEWithLogitsLossUnsqueezedTarget()
-    
+
 
 class BCEWithLogitsLossUnsqueezedTarget(torch.nn.Module):
     """
-    BCEWithLogitsLoss with unsqueezed targets (Wrapper class).  
+    BCEWithLogitsLoss with unsqueezed targets (Wrapper class).
     This is needed because the model outputs a tensor of shape (B, 1, H, W) for binary segmentation,
     but the labels are of shape (B, H, W).
     Thus, we need to unsqueeze the targets to match the shape of the inputs before computing the loss.
     """
+
     def __init__(self):
         super().__init__()
         self.loss_fn = torch.nn.BCEWithLogitsLoss()

@@ -4,7 +4,7 @@ from torch import nn
 
 # TODO move to Minerva
 class LinearSegmentationHead(nn.Module):
-    def __init__(self, embed_dim, out_channels, model_resolution = None):
+    def __init__(self, embed_dim, out_channels, model_resolution=None):
         super().__init__()
         self.model_resolution = model_resolution
         self.out_channels = out_channels
@@ -12,9 +12,7 @@ class LinearSegmentationHead(nn.Module):
 
         model_resolution = 1 if model_resolution is None else model_resolution
         self.linear_head = nn.Conv2d(
-            embed_dim,
-            out_channels*model_resolution*model_resolution,
-            kernel_size=1
+            embed_dim, out_channels * model_resolution * model_resolution, kernel_size=1
         )
 
     def forward(self, x, dims):
@@ -24,13 +22,20 @@ class LinearSegmentationHead(nn.Module):
 
         if self.model_resolution is None:
             # [B, C, H_p, W_p]
-            x = nn.functional.interpolate(x, size=(H, W), mode="bilinear", align_corners=False)
+            x = nn.functional.interpolate(
+                x, size=(H, W), mode="bilinear", align_corners=False
+            )
             # [B, C, H, W]
         else:
             # [B, C*pH*pW, H_p, W_p]
             B, _, Hp, Wp = x.shape
             x = x.view(
-                B, self.out_channels, self.model_resolution, self.model_resolution, Hp, Wp
+                B,
+                self.out_channels,
+                self.model_resolution,
+                self.model_resolution,
+                Hp,
+                Wp,
             )
             # [B, C, pH, pW, H_p, W_p]
             x = x.permute(0, 1, 4, 2, 5, 3).contiguous()

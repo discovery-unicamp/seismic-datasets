@@ -17,9 +17,18 @@ class SaltDataModule(DeepRockDataModule):
         "tgs": {
             "partition": "partition_method_random",
             "readers": {
-                "train": ((NumpyFolderReader, dict(sort_method=["text"])), (NumpyFolderReader, dict(sort_method=["text"]))),
-                "test": ((NumpyFolderReader, dict(sort_method=["text"])), (NumpyFolderReader, dict(sort_method=["text"]))),
-                "val": ((NumpyFolderReader, dict(sort_method=["text"])), (NumpyFolderReader, dict(sort_method=["text"]))),
+                "train": (
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                ),
+                "test": (
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                ),
+                "val": (
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                ),
             },
             "data_transforms": TransformPipeline([CastTo("float32")]),
             "label_transforms": TransformPipeline([to_binary_mask, CastTo("int64")]),
@@ -29,17 +38,17 @@ class SaltDataModule(DeepRockDataModule):
     norm_label = False
     task = "salt"
     task_type = "segmentation"
-    
+
     @classmethod
     def metrics(cls):
         return compute_binary_segmentation_metrics
-    
+
     @classmethod
     def loss(cls):
-        return BCEDiceLoss(
-            bce_weight=0.5,
-            dice_weight=0.5,
-            pos_weight=None,  # optionally set this if positives are rare
-        ),
-    
-
+        return (
+            BCEDiceLoss(
+                bce_weight=0.5,
+                dice_weight=0.5,
+                pos_weight=None,  # optionally set this if positives are rare
+            ),
+        )

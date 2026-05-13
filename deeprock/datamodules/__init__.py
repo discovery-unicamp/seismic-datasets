@@ -3,9 +3,10 @@ from deeprock.datamodules.channel_identification import ChannelIdentificationDat
 from deeprock.datamodules.facies import FaciesDataModule
 from deeprock.datamodules.faults import FaultsDataModule
 from deeprock.datamodules.salt import SaltDataModule
-from deeprock.datamodules.seismic_attribute_calculation import SeismicAttributeDataModule
+from deeprock.datamodules.seismic_attribute_calculation import (
+    SeismicAttributeDataModule,
+)
 from deeprock.datamodules.super_resolution import SuperResolutionDataModule
-
 
 __all__ = [
     "DeepRockDataModule",
@@ -14,5 +15,5 @@ __all__ = [
     "FaultsDataModule",
     "SaltDataModule",
     "SeismicAttributeDataModule",
-    "SuperResolutionDataModule"
+    "SuperResolutionDataModule",
 ]

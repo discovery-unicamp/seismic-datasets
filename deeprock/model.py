@@ -17,7 +17,9 @@ class DeepRockModel(L.LightningModule):
         prediction_head: torch.nn.Module,
         loss_fn: torch.nn.Module,
         task_type: Literal["classification", "regression", "segmentation"],
-        adapter: Optional[Callable[[torch.nn.Module, torch.Tensor, str], torch.Tensor]] = None,
+        adapter: Optional[
+            Callable[[torch.nn.Module, torch.Tensor, str], torch.Tensor]
+        ] = None,
         learning_rate: float = 1e-3,
         train_metrics: Optional[Dict[str, Metric]] = None,
         val_metrics: Optional[Dict[str, Metric]] = None,
@@ -84,7 +86,6 @@ class DeepRockModel(L.LightningModule):
         self.lr_scheduler = lr_scheduler
         self.lr_scheduler_kwargs = lr_scheduler_kwargs or {}
 
-
         self._set_trainable_params()
 
     def _set_trainable_params(self):
@@ -129,11 +130,11 @@ class DeepRockModel(L.LightningModule):
         torch.Tensor
             The output data from the forward pass.
         """
-        dims = x.shape[-2:] # H, W
+        dims = x.shape[-2:]  # H, W
         x = (
-            self.backbone(x) 
-            if self.adapter is None else
-            self.adapter(self.backbone, x, self.task_type)
+            self.backbone(x)
+            if self.adapter is None
+            else self.adapter(self.backbone, x, self.task_type)
         )
         x = self.prediction_head(x, dims)
         return x
@@ -165,10 +166,8 @@ class DeepRockModel(L.LightningModule):
             f"{step_name}_{metric_name}": metric.to(self.device)(y_hat, y)
             for metric_name, metric in self.metrics[step_name].items()
         }
-    
-    def _epoch_metrics(
-        self, step_name: str
-    ) -> Dict[str, torch.Tensor]:
+
+    def _epoch_metrics(self, step_name: str) -> Dict[str, torch.Tensor]:
         """Calculate the metrics for the epoch and resets metrics.
 
         Parameters
@@ -184,7 +183,7 @@ class DeepRockModel(L.LightningModule):
         """
         if self.metrics.get(step_name) is None:
             return {}
-        
+
         epoch_metrics = {
             f"epoch_{step_name}_{metric_name}": metric.compute()
             for metric_name, metric in self.metrics[step_name].items()
@@ -202,11 +201,13 @@ class DeepRockModel(L.LightningModule):
                     on_epoch=True,
                     logger=True,
                 )
-    
-    def _remove_padding(self, data: torch.Tensor, pad: Tuple[Tuple[int, int], Tuple[int, int]]) -> torch.Tensor:
-        sl = [slice(None)]*data.ndim
+
+    def _remove_padding(
+        self, data: torch.Tensor, pad: Tuple[Tuple[int, int], Tuple[int, int]]
+    ) -> torch.Tensor:
+        sl = [slice(None)] * data.ndim
         for i, p in enumerate(pad):
-            sl[i-2] = slice(p[0], p[1])
+            sl[i - 2] = slice(p[0], p[1])
         return data[tuple(sl)]
 
     def _single_step(
@@ -234,30 +235,42 @@ class DeepRockModel(L.LightningModule):
             A tensor with the loss value.
         """
         x, y, metadata = batch
-        if x.ndim == 5: # patch inference
+        if x.ndim == 5:  # patch inference
             x = x.squeeze(0)
         y_hat = self.forward(x)
 
-        if "points" in metadata: # Patch Inference
-            y_hat = self._remove_padding(y_hat, metadata["pad"]) if "pad" in metadata else y_hat
-            y = self._remove_padding(y, metadata["pad_label"]) if "pad_label" in metadata else y
+        if "points" in metadata:  # Patch Inference
+            y_hat = (
+                self._remove_padding(y_hat, metadata["pad"])
+                if "pad" in metadata
+                else y_hat
+            )
+            y = (
+                self._remove_padding(y, metadata["pad_label"])
+                if "pad_label" in metadata
+                else y
+            )
             y_hat_full = torch.zeros_like(y, dtype=y_hat.dtype)
             weights = torch.zeros_like(y, dtype=y_hat.dtype)
             for points, part in zip(metadata["points"], y_hat):
-                sl = (
-                    slice(p,p+s)
-                    for p, s in zip(points, part.shape)
-                )
+                sl = (slice(p, p + s) for p, s in zip(points, part.shape))
                 y_hat_full[sl] += torch.softmax(part)
                 weights[sl] += 1
-            
+
             y_hat = y_hat_full / weights
         else:
-            if self.task_type == "regression": # check if it is needed
-                y_hat = self._remove_padding(y_hat, metadata["pad"]) if "pad" in metadata else y_hat
-                y = self._remove_padding(y, metadata["pad_label"]) if "pad_label" in metadata else y
+            if self.task_type == "regression":  # check if it is needed
+                y_hat = (
+                    self._remove_padding(y_hat, metadata["pad"])
+                    if "pad" in metadata
+                    else y_hat
+                )
+                y = (
+                    self._remove_padding(y, metadata["pad_label"])
+                    if "pad_label" in metadata
+                    else y
+                )
 
-        
         loss = self._loss_func(y_hat, y)
 
         self.log(
@@ -302,7 +315,6 @@ class DeepRockModel(L.LightningModule):
     def on_test_epoch_end(self):
         self._epoch_metrics("test")
 
-
     def configure_optimizers(self):
         self._set_trainable_params()
 
@@ -311,9 +323,7 @@ class DeepRockModel(L.LightningModule):
             {"params": self.prediction_head.parameters(), "lr": self.learning_rate[1]},
         ]
 
-        optimizer = self.optimizer(
-            param_groups, **self.optimizer_kwargs
-        )
+        optimizer = self.optimizer(param_groups, **self.optimizer_kwargs)
         if self.lr_scheduler is None:
             return optimizer
 

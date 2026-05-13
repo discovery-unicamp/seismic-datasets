@@ -8,6 +8,7 @@ class DiceLoss(nn.Module):
     """
     Soft Dice loss for binary segmentation using logits.
     """
+
     def __init__(self, smooth: float = 1.0):
         super().__init__()
         self.smooth = smooth
@@ -37,6 +38,7 @@ class BCEDiceLoss(nn.Module):
     """
     BCEWithLogits + Dice loss for binary segmentation.
     """
+
     def __init__(
         self,
         bce_weight: float = 0.5,

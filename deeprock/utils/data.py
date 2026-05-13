@@ -142,7 +142,7 @@ class NumpyPatchReader(_Reader):
         """Load patches from a structured directory like 'path/{panel}/{rows}_{cols}.npy'.
         If patch_size is provided, each file will be treated as a grid of patches of the specified size,
         and __getitem__ will return the appropriate patch based on the index. For this case {rows}_{cols}.npy
-        must reflect the dimensions of the given panel. 
+        must reflect the dimensions of the given panel.
         If norm is provided, each patch will be normalized using the specified method, with statistics read
         from a .stats.json file located in the same directory as the .npy files.
 
@@ -171,7 +171,7 @@ class NumpyPatchReader(_Reader):
         self.root_dir = Path(path)
         if not self.root_dir.is_dir():
             raise NotADirectoryError(f"{path} is not a directory.")
-        
+
         if (self.root_dir / ".index.json").is_file():
             with open(self.root_dir / ".index.json", "r") as f:
                 self.files = [self.root_dir / file for file in json.load(f)]
@@ -187,13 +187,11 @@ class NumpyPatchReader(_Reader):
             for f in self.files:
                 rows, cols = f.stem.split("_")
                 rows, cols = int(rows), int(cols)
-                row_patches = ((rows-self.patch_size[0])//self.patch_stride[0]) + 1
-                col_patches = ((cols-self.patch_size[1])//self.patch_stride[1]) + 1
+                row_patches = ((rows - self.patch_size[0]) // self.patch_stride[0]) + 1
+                col_patches = ((cols - self.patch_size[1]) // self.patch_stride[1]) + 1
                 patches.append(row_patches * col_patches)
             patches = np.cumsum(np.array(patches))
         self.patches = patches
-        
-
 
     def __len__(self) -> int:
         """Return the total number of patches across all files."""
@@ -218,27 +216,31 @@ class NumpyPatchReader(_Reader):
         if patch_index is not None:
             rows, cols = p.stem.split("_")
             rows, cols = int(rows), int(cols)
-            col_patches = ((cols-self.patch_size[1])//self.patch_stride[1]) + 1
+            col_patches = ((cols - self.patch_size[1]) // self.patch_stride[1]) + 1
 
             row_idx = patch_index // col_patches
             col_idx = patch_index % col_patches
             data = data[
-                row_idx*self.patch_stride[0]:row_idx*self.patch_stride[0] + self.patch_size[0],
-                col_idx*self.patch_stride[1]:col_idx*self.patch_stride[1] + self.patch_size[1]
+                row_idx * self.patch_stride[0] : row_idx * self.patch_stride[0]
+                + self.patch_size[0],
+                col_idx * self.patch_stride[1] : col_idx * self.patch_stride[1]
+                + self.patch_size[1],
             ]
 
         if self.norm is not None:
             stats_file = os.path.join(p.parent, ".stats.json")
             if not os.path.exists(stats_file):
-                raise FileNotFoundError(f"Stats file not found at {stats_file}. Required for normalization.")
+                raise FileNotFoundError(
+                    f"Stats file not found at {stats_file}. Required for normalization."
+                )
             with open(os.path.join(p.parent, ".stats.json"), "r") as f:
                 stats = json.load(f)
             minus = stats["mean"] if self.norm == "z-score" else stats["min"]
-            denominator = stats["std"] if self.norm == "z-score" else stats["max"] - stats["min"]
+            denominator = (
+                stats["std"] if self.norm == "z-score" else stats["max"] - stats["min"]
+            )
             data = (data - minus) / denominator
         return data
-
-    
 
     def __str__(self) -> str:
         return f"NumpyPatchReader at '{self.root_dir}' ({len(self.files)} files and {self.patches[-1] if self.patches is not None else len(self.files)} patches)"
