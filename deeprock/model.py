@@ -236,7 +236,6 @@ class DeepRockModel(L.LightningModule):
         x, y, metadata = batch
         if x.ndim == 5: # patch inference
             x = x.squeeze(0)
-            y = y.squeeze(0)
         y_hat = self.forward(x)
 
         if "points" in metadata: # Patch Inference

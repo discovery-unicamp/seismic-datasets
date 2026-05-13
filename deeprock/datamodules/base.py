@@ -35,6 +35,7 @@ class DeepRockDataset(SimpleDataset):
         self.model_resolution = model_resolution
         self.target_size = target_size
         self.norm = norm
+        self.norm_label = False
         self.channels = channels
         self.data_transforms = data_transforms
         self.label_transforms = label_transforms
@@ -104,13 +105,13 @@ class DeepRockDataset(SimpleDataset):
             _, h, w = data.shape
         else:
             raise ValueError(f"Expected 2D or 3D array, got shape {data.shape}")
-        
+        model_resolution = 1 if self.model_resolution is None else self.model_resolution
         if self.target_size is not None:
-            pad_h = int(np.ceil(self.target_size[0] / self.model_resolution) * self.model_resolution - h)
-            pad_w = int(np.ceil(self.target_size[1] / self.model_resolution) * self.model_resolution - w)
+            pad_h = int(np.ceil(self.target_size[0] / model_resolution) * model_resolution - h)
+            pad_w = int(np.ceil(self.target_size[1] / model_resolution) * model_resolution - w)
         else:
-            pad_h = int(np.ceil(h / self.model_resolution) * self.model_resolution - h)
-            pad_w = int(np.ceil(w / self.model_resolution) * self.model_resolution - w)
+            pad_h = int(np.ceil(h / model_resolution) * model_resolution - h)
+            pad_w = int(np.ceil(w / model_resolution) * model_resolution - w)
         pad_left = pad_w // 2
         pad_right = pad_w - pad_left
         pad_top = pad_h // 2
@@ -161,10 +162,9 @@ class DeepRockDataset(SimpleDataset):
                 self._norm(items[0]),
                 self._norm(items[1]) if self.norm_label else items[1]
             )
-        if self.model_resolution is not None: # Pad input to match model resolution (input%model_resolution = 0)
-            padded_item_0, pad = self._pad(items[0])
+        if self.model_resolution is not None or self.target_size is not None: # Pad input to match model resolution (input%model_resolution = 0)
+            padded_item_0, pad = self._pad(items[0])                        # or to match target_size
             padded_item_1, pad_label = self._pad(items[1], value=-1)
-            self._pad(items[0])
             meta["pad"] = pad
             meta["pad_label"] = pad_label
             items = (
