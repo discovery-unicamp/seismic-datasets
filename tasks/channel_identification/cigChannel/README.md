@@ -10,20 +10,36 @@ We perform a random train/val/test split at the cube level, resulting in 70 cube
 
 Download the CIG Channel dataset from:
 
-https://zenodo.org/records/15500696
+https://zenodo.org/records/11044512
+
+Or using the following bash script:
+
+```bash
+for i in "0-49" "50-99" "100-149" "150-199" "200-249" "250-299" "300-349" "350-399"; do
+    for j in "Seismic" "Label"; do
+        echo "-------- Downloading Assorted_Channel_${j}_${i}..."
+        wget -O Assorted_Channel_${j}_${i}.zip https://zenodo.org/records/11044512/files/Assorted_Channel_${j}_${i}.zip?download=1
+        mkdir -p Assorted_Channel_${j}_${i}
+        unzip -o Assorted_Channel_${j}_${i}.zip -d Assorted_Channel_${j}_${i}
+        rm Assorted_Channel_${j}_${i}.zip
+        echo "-------- Finished downloading Assorted_Channel_${j}_${i}."
+    done
+done
+```
 
 Place (or symlink) the original `.dat` files under `data/original/cigChannel` with the following structure:
 
 ```text
 data/original/cigChannel/
-├── Assorted_Channel_Seismic_300-349/
+├── Assorted_Channel_Seismic_0-49/
 │   └── *.dat
-├── Assorted_Channel_Seismic_350-399/
+├── Assorted_Channel_Seismic_50-99/
 │   └── *.dat
-├── Assorted_Channel_Label_300-349/
+├── Assorted_Channel_Label_0-49/
 │   └── *.dat
-└── Assorted_Channel_Label_350-399/
+└── Assorted_Channel_Label_50-99/
 	└── *.dat
+	...
 ```
 
 Notes:
