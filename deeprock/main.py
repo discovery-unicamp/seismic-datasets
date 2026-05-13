@@ -45,7 +45,7 @@ def checkpointing_callbacks(ckpt_path: Path):
         monitor="val_loss",
         mode="min",
         save_top_k=1,
-        save_last=True
+        save_last=False
     )
     checkpoint_train = ModelCheckpoint(
         dirpath=ckpt_path,
@@ -55,7 +55,13 @@ def checkpointing_callbacks(ckpt_path: Path):
         save_top_k=1,
         save_last=False,
     )
-    return checkpoint_val, checkpoint_train
+    checkpoint_last = ModelCheckpoint(
+        dirpath=ckpt_path,
+        save_last=True,
+        save_top_k=0,
+        monitor=None,
+    )
+    return checkpoint_val, checkpoint_train, checkpoint_last
 
 
 def eval_checkpoint(
@@ -173,15 +179,15 @@ def benchmark(
         optimizer=optimizer,
     )
 
-    log_dir = Path(logs_dir) / os.path.join(*task.lower().split(":"))
-    ckpt_dir = log_dir / "checkpoints"
-    CSVlogger = CSVLogger(save_dir=log_dir, version="train")
-    checkpoint_val, checkpoint_train = checkpointing_callbacks(ckpt_dir)
+    logs_dir = Path(logs_dir) / os.path.join(*task.lower().split(":"))
+    ckpt_dir = logs_dir / "checkpoints"
+    CSVlogger = CSVLogger(save_dir=logs_dir, version="train")
+    checkpoint_val, checkpoint_train, checkpoint_last = checkpointing_callbacks(ckpt_dir)
 
     trainer = L.Trainer(
         max_epochs=epochs,
         logger=CSVlogger,
-        callbacks=[checkpoint_val, checkpoint_train],
+        callbacks=[checkpoint_val, checkpoint_train, checkpoint_last],
         accelerator=device,
     )
 
@@ -189,7 +195,7 @@ def benchmark(
     trainer.fit(model, datamodule)
 
     # Test Last Checkpoint
-    eval_checkpoint(model, datamodule, checkpoint_val.last_model_path, logs_dir, "last", device=device)
+    eval_checkpoint(model, datamodule, checkpoint_last.last_model_path, logs_dir, "last", device=device)
     # Test Best Val Loss
     eval_checkpoint(model, datamodule, checkpoint_val.best_model_path, logs_dir, "best_val", device=device)
     # Test Best Train Loss
