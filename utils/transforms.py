@@ -74,8 +74,11 @@ class InstanceNormalization2(InstanceNormalization):
 
 
 class BinarizeLabel(_Transform):
-    """ Transform any label different than 0 to 1. """
-    
+    """Transform any label different than 0 to 1."""
+
+    def __init__(self, cast_to: str = "int64"):
+        self.cast_to = cast_to
+
     def __call__(self, x: np.ndarray) -> np.ndarray:
         """
         Binarize the input array by setting all non-zero values to 1.
@@ -90,7 +93,7 @@ class BinarizeLabel(_Transform):
         np.ndarray
             Binarized array with the same shape as the input, where all non-zero values are replaced with 1.
         """
-        return (x != 0)
+        return (x != 0).astype(self.cast_to)
 
     def __str__(self):
         return "BinarizeLabel()"
