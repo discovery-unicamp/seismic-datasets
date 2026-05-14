@@ -7,10 +7,10 @@ from typing import Optional, Tuple, Dict
 import torch
 import matplotlib.pyplot as plt
 import tqdm
+import torch.nn.functional as F
 
 
 import lightning as L
-import types
 import types
 
 
@@ -155,7 +155,7 @@ class WithTargets:
         return model
 
 
-def stack_preallocated(preds, key, dim=0):
+def stack_preallocated(preds, key, dim=0, requires_grad=False):
     # Get shapes
     sizes = [p[key].shape[dim] for p in preds]
     total = sum(sizes)
@@ -165,7 +165,12 @@ def stack_preallocated(preds, key, dim=0):
     out_shape[dim] = total
 
     # Allocate once
-    result = torch.empty(out_shape, dtype=example.dtype, device=example.device)
+    result = torch.empty(
+        out_shape,
+        dtype=example.dtype,
+        device=example.device,
+        requires_grad=requires_grad,
+    )
 
     # Fill
     offset = 0
@@ -265,6 +270,95 @@ def search_best_threshold(
     return best_thr, scores
 
 
+def plot_threshold_search(
+    scores: Dict[float, float],
+    metric_name: str = "Dice",
+    show: bool = True,
+):
+    thresholds = list(scores.keys())
+    values = list(scores.values())
+
+    fig, ax = plt.subplots(figsize=(7, 4))
+    ax.plot(thresholds, values, marker="o")
+    ax.set_xlabel("Threshold")
+    ax.set_ylabel(metric_name)
+    ax.set_title(f"Validation Threshold Search ({metric_name})")
+    ax.grid(True, alpha=0.3)
+    fig.tight_layout()
+
+    if show:
+        plt.show()
+        return None
+    return fig
+
+
+def _squeeze_4d(tensor: torch.Tensor) -> torch.Tensor:
+    """Squeeze a 4D tensor with a singleton channel dimension to 3D."""
+    if tensor.ndim == 4 and tensor.shape[1] == 1:
+        return tensor.squeeze(1)
+    return tensor
+
+@torch.no_grad()
+def compute_multiclass_segmentation_metrics(
+    logits: torch.Tensor,
+    targets: torch.Tensor,
+    num_classes: int,
+    device: Optional[str] = None,
+    do_argmax: bool = True,
+) -> Dict[str, float]:
+    """
+    Compute metrics for multiclass segmentation.
+
+    logits:  (N, C, H, W)
+    targets: (N, H, W), integer class labels
+    """
+    logits = _squeeze_4d(logits)
+    targets = _squeeze_4d(targets)
+
+    if logits.ndim != 4:
+        raise ValueError(f"Expected logits shape (N, C, H, W), got {logits.shape}")
+    if targets.ndim != 3:
+        raise ValueError(f"Expected targets shape (N, H, W), got {targets.shape}")
+
+    device = torch.device(device) if device is not None else logits.device
+
+    if do_argmax:
+        preds = torch.argmax(logits, dim=1)
+    else:
+        preds = logits
+    targets = targets.long()
+
+    preds = preds.to(device)
+    targets = targets.to(device)
+
+    metric_fns = {
+        "pixel_accuracy_macro": torchmetrics.classification.MulticlassAccuracy(
+            num_classes=num_classes, average="macro"
+        ).to(device),
+        "miou_macro": torchmetrics.classification.MulticlassJaccardIndex(
+            num_classes=num_classes, average="macro"
+        ).to(device),
+        "miou_weighted": torchmetrics.classification.MulticlassJaccardIndex(
+            num_classes=num_classes, average="weighted"
+        ).to(device),
+        "per_class_iou": torchmetrics.classification.MulticlassJaccardIndex(
+            num_classes=num_classes, average=None
+        ).to(device),
+    }
+
+    metrics = {}
+    for metric_name, metric_fn in metric_fns.items():
+        print(f"Computing {metric_name}...")
+        if metric_name == "per_class_iou":
+            per_class_iou = metric_fn(preds, targets)
+            for i in range(num_classes):
+                metrics[f"{metric_name}/{i}"] = float(per_class_iou[i].item())
+        else:
+            metrics[metric_name] = metric_fn(preds, targets).item()
+
+    return metrics
+
+
 @torch.no_grad()
 def compute_binary_segmentation_metrics(
     logits: torch.Tensor,
@@ -321,26 +415,144 @@ def compute_binary_segmentation_metrics(
     return metrics
 
 
-def plot_threshold_search(
-    scores: Dict[float, float],
-    metric_name: str = "Dice",
-    show: bool = True,
-):
-    thresholds = list(scores.keys())
-    values = list(scores.values())
+def _squeeze_single_channel(x: torch.Tensor) -> torch.Tensor:
+    """Ensure a tensor has an explicit singleton channel dimension."""
 
-    fig, ax = plt.subplots(figsize=(7, 4))
-    ax.plot(thresholds, values, marker="o")
-    ax.set_xlabel("Threshold")
-    ax.set_ylabel(metric_name)
-    ax.set_title(f"Validation Threshold Search ({metric_name})")
-    ax.grid(True, alpha=0.3)
-    fig.tight_layout()
+    if x.ndim == 3:
+        return x.unsqueeze(1)
+    if x.ndim == 4 and x.shape[1] == 1:
+        return x
+    if x.ndim == 4:
+        raise ValueError(
+            f"Expected a single-channel tensor, got shape {tuple(x.shape)}"
+        )
+    raise ValueError(f"Expected a 3D or 4D tensor, got shape {tuple(x.shape)}")
 
-    if show:
-        plt.show()
-        return None
-    return fig
+
+def _normalize_pair_per_sample(
+    pred: torch.Tensor,
+    target: torch.Tensor,
+    eps: float = 1e-6,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Normalize prediction/target pairs using a shared per-sample range."""
+
+    pred = _squeeze_single_channel(pred)
+    target = _squeeze_single_channel(target)
+
+    reduce_dims = (1, 2, 3)
+    pair_max = torch.maximum(
+        pred.amax(dim=reduce_dims, keepdim=True),
+        target.amax(dim=reduce_dims, keepdim=True),
+    )
+    pair_min = torch.minimum(
+        pred.amin(dim=reduce_dims, keepdim=True),
+        target.amin(dim=reduce_dims, keepdim=True),
+    )
+    denom = torch.clamp(pair_max - pair_min, min=eps)
+    return (pred - pair_min) / denom, (target - pair_min) / denom
+
+
+def create_gaussian_window(
+    window_size: int,
+    channel: int,
+    device: torch.device,
+    dtype: torch.dtype,
+) -> torch.Tensor:
+    """Create the Gaussian window used for SSIM computations."""
+
+    coords = torch.arange(window_size, device=device, dtype=dtype) - (window_size // 2)
+    gaussian_1d = torch.exp(-(coords**2) / (2 * (1.5**2)))
+    gaussian_1d = gaussian_1d / gaussian_1d.sum()
+    window_2d = torch.outer(gaussian_1d, gaussian_1d).unsqueeze(0).unsqueeze(0)
+    return window_2d.expand(channel, 1, window_size, window_size).contiguous()
+
+
+def ssim_score(
+    x: torch.Tensor,
+    y: torch.Tensor,
+    window_size: int = 11,
+    data_range: float = 1.0,
+    eps: float = 1e-8,
+) -> torch.Tensor:
+    """Compute a single-scale SSIM score."""
+
+    x = _squeeze_single_channel(x)
+    y = _squeeze_single_channel(y)
+    _, channel, height, width = x.shape
+    real_window_size = min(window_size, height, width)
+    window = create_gaussian_window(real_window_size, channel, x.device, x.dtype)
+
+    mu_x = F.conv2d(x, window, padding=0, groups=channel)
+    mu_y = F.conv2d(y, window, padding=0, groups=channel)
+    mu_x2 = mu_x.pow(2)
+    mu_y2 = mu_y.pow(2)
+    mu_xy = mu_x * mu_y
+
+    sigma_x2 = F.conv2d(x * x, window, padding=0, groups=channel) - mu_x2
+    sigma_y2 = F.conv2d(y * y, window, padding=0, groups=channel) - mu_y2
+    sigma_xy = F.conv2d(x * y, window, padding=0, groups=channel) - mu_xy
+
+    c1 = (0.01 * data_range) ** 2
+    c2 = (0.03 * data_range) ** 2
+
+    ssim_map = ((2 * mu_xy + c1) * (2 * sigma_xy + c2)) / (
+        (mu_x2 + mu_y2 + c1) * (sigma_x2 + sigma_y2 + c2) + eps
+    )
+    return ssim_map.mean()
+
+
+def calc_psnr_like_reference(
+    pred: torch.Tensor,
+    target: torch.Tensor,
+    scale: int = 2,
+    data_range: float = 1.0,
+    eps: float = 1e-10,
+) -> torch.Tensor:
+    """Compute PSNR with the same border crop used by the reference repo."""
+
+    diff = (pred - target) / data_range
+    shave = scale + 6
+    if diff.size(-2) <= 2 * shave or diff.size(-1) <= 2 * shave:
+        valid = diff
+    else:
+        valid = diff[..., shave:-shave, shave:-shave]
+    mse = valid.pow(2).mean()
+    return -10.0 * torch.log10(torch.clamp(mse, min=eps))
+
+
+@torch.no_grad()
+def compute_regression_metrics(
+    logits: torch.Tensor, targets: torch.Tensor, device: Optional[str] = None
+) -> Dict[str, float]:
+    if logits.ndim == 4 and logits.shape[1] == 1:
+        logits = logits.squeeze(1)
+    if targets.ndim == 4 and targets.shape[1] == 1:
+        targets = targets.squeeze(1)
+
+    device = torch.device(device) if device is not None else logits.device
+    preds = logits.to(device)
+    targets = targets.to(device)
+
+    pred_norm, target_norm = _normalize_pair_per_sample(preds, targets)
+
+    print("Computing MAE...")
+    mae = torch.mean(torch.abs(preds - targets))
+    print("Computing MSE...")
+    mse = torch.mean((preds - targets) ** 2)
+    print("Computing RMSE...")
+    rmse = torch.sqrt(mse)
+    print("Computing PSNR...")
+    psnr = calc_psnr_like_reference(pred_norm, target_norm, scale=2)
+    print("Computing SSIM...")
+    ssim = ssim_score(pred_norm, target_norm, data_range=1.0)
+
+    return {
+        "mae": mae.item(),
+        "mse": mse.item(),
+        "rmse": rmse.item(),
+        "psnr": psnr.item(),
+        "ssim": ssim.item(),
+    }
 
 
 @torch.no_grad()

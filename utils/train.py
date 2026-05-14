@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import ast
 import contextlib
+import gc
 import inspect
 import io
 import sys
@@ -10,13 +11,12 @@ import shutil
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Dict, Literal
 
 import lightning as L
+import numpy as np
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
-import torchmetrics
 import yaml
 from lightning.pytorch.callbacks import ModelCheckpoint, TQDMProgressBar
 from lightning.pytorch.loggers import CSVLogger
@@ -33,10 +33,19 @@ from minerva.transforms.transform import (
 )
 
 from data import NumpyFolderReader, NumpyPatchReader
-from loss import BCEDiceLoss
-from metrics import compute_binary_segmentation_metrics, search_best_threshold
+from loss import BCEDiceLoss, SRCombinedLoss, MSEWithSqueeze
+from transforms import InstanceNormalization
+from metrics import (
+    compute_binary_segmentation_metrics,
+    compute_multiclass_segmentation_metrics,
+    compute_regression_metrics,
+    search_best_threshold,
+    stack_preallocated,
+    WithTargets,
+)
 import torchinfo
 from minerva.pipelines.experiment import using_redirected_outputs
+from plot import plot_segmentation_data, plot_regression_data
 
 
 @dataclass(frozen=True)
@@ -83,6 +92,7 @@ class DatasetSpec:
     pad_h: int | None = None
     pad_w: int | None = None
     superres_output_shape: tuple[int, int] | None = None
+    instance_norm: bool = False
 
 
 SUPPORTED_MODELS: tuple[str, ...] = ("deeplabv3", "unet")
@@ -96,8 +106,12 @@ DATASET_SPECS: dict[tuple[str, str], DatasetSpec] = {
         task_type="binary",
         num_classes=1,
         default_partition="partition_method_random",
-        data_sort_method=["text"],
-        label_sort_method=["text"],
+        data_sort_method=["text", "numeric"],
+        label_sort_method=["text", "numeric"],
+        delimiter="_",
+        key_index=[0, 1],
+        needs_padcrop=False,
+        instance_norm=True,
     ),
     (
         "facies",
@@ -113,6 +127,7 @@ DATASET_SPECS: dict[tuple[str, str], DatasetSpec] = {
         needs_padcrop=True,
         pad_h=1006,
         pad_w=590,
+        instance_norm=True,
     ),
     (
         "faults",
@@ -123,6 +138,7 @@ DATASET_SPECS: dict[tuple[str, str], DatasetSpec] = {
         default_partition="partition_method_predefined",
         data_sort_method=["text"],
         label_sort_method=["text"],
+        instance_norm=True,
     ),
     (
         "salt",
@@ -133,6 +149,7 @@ DATASET_SPECS: dict[tuple[str, str], DatasetSpec] = {
         default_partition="partition_method_random",
         data_sort_method=["text"],
         label_sort_method=["text"],
+        instance_norm=True,
     ),
     (
         "seismic_attribute_calculation",
@@ -144,6 +161,7 @@ DATASET_SPECS: dict[tuple[str, str], DatasetSpec] = {
         data_sort_method=["text"],
         label_sort_method=["text"],
         label_subdir="attributes/envelope",
+        instance_norm=False,
     ),
     (
         "super_resolution",
@@ -155,221 +173,9 @@ DATASET_SPECS: dict[tuple[str, str], DatasetSpec] = {
         data_sort_method=["text"],
         label_sort_method=["text"],
         superres_output_shape=(256, 256),
+        instance_norm=False,
     ),
 }
-
-
-class MSEWithSqueeze(nn.Module):
-    """MSE loss that squeezes singleton channel dimensions when present.
-
-    Notes
-    -----
-    This keeps regression targets compatible when batches come as
-    ``(B, 1, H, W)`` while labels may be ``(B, H, W)``.
-    """
-
-    def __init__(self) -> None:
-        """Create loss module."""
-
-        super().__init__()
-        self.mse = nn.MSELoss()
-
-    def forward(self, input: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-        """Compute MSE after optional squeeze.
-
-        Parameters
-        ----------
-        input : torch.Tensor
-                Model predictions.
-        target : torch.Tensor
-                Ground-truth tensor.
-
-        Returns
-        -------
-        torch.Tensor
-                Scalar MSE loss.
-        """
-
-        if input.ndim == 4 and input.shape[1] == 1:
-            input = input.squeeze(1)
-        if target.ndim == 4 and target.shape[1] == 1:
-            target = target.squeeze(1)
-        return self.mse(input, target)
-
-
-def squeeze_single_channel(x: torch.Tensor) -> torch.Tensor:
-    """Ensure a tensor has an explicit singleton channel dimension."""
-
-    if x.ndim == 3:
-        return x.unsqueeze(1)
-    if x.ndim == 4 and x.shape[1] == 1:
-        return x
-    if x.ndim == 4:
-        raise ValueError(f"Expected a single-channel tensor, got shape {tuple(x.shape)}")
-    raise ValueError(f"Expected a 3D or 4D tensor, got shape {tuple(x.shape)}")
-
-
-def normalize_pair_per_sample(
-    pred: torch.Tensor,
-    target: torch.Tensor,
-    eps: float = 1e-6,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Normalize prediction/target pairs using a shared per-sample range."""
-
-    pred = squeeze_single_channel(pred)
-    target = squeeze_single_channel(target)
-
-    reduce_dims = (1, 2, 3)
-    pair_max = torch.maximum(
-        pred.amax(dim=reduce_dims, keepdim=True),
-        target.amax(dim=reduce_dims, keepdim=True),
-    )
-    pair_min = torch.minimum(
-        pred.amin(dim=reduce_dims, keepdim=True),
-        target.amin(dim=reduce_dims, keepdim=True),
-    )
-    denom = torch.clamp(pair_max - pair_min, min=eps)
-    return (pred - pair_min) / denom, (target - pair_min) / denom
-
-
-def create_gaussian_window(
-    window_size: int,
-    channel: int,
-    device: torch.device,
-    dtype: torch.dtype,
-) -> torch.Tensor:
-    """Create the Gaussian window used for SSIM computations."""
-
-    coords = torch.arange(window_size, device=device, dtype=dtype) - (window_size // 2)
-    gaussian_1d = torch.exp(-(coords**2) / (2 * (1.5**2)))
-    gaussian_1d = gaussian_1d / gaussian_1d.sum()
-    window_2d = torch.outer(gaussian_1d, gaussian_1d).unsqueeze(0).unsqueeze(0)
-    return window_2d.expand(channel, 1, window_size, window_size).contiguous()
-
-
-def ssim_score(
-    x: torch.Tensor,
-    y: torch.Tensor,
-    window_size: int = 11,
-    data_range: float = 1.0,
-    eps: float = 1e-8,
-) -> torch.Tensor:
-    """Compute a single-scale SSIM score."""
-
-    x = squeeze_single_channel(x)
-    y = squeeze_single_channel(y)
-    _, channel, height, width = x.shape
-    real_window_size = min(window_size, height, width)
-    window = create_gaussian_window(real_window_size, channel, x.device, x.dtype)
-
-    mu_x = F.conv2d(x, window, padding=0, groups=channel)
-    mu_y = F.conv2d(y, window, padding=0, groups=channel)
-    mu_x2 = mu_x.pow(2)
-    mu_y2 = mu_y.pow(2)
-    mu_xy = mu_x * mu_y
-
-    sigma_x2 = F.conv2d(x * x, window, padding=0, groups=channel) - mu_x2
-    sigma_y2 = F.conv2d(y * y, window, padding=0, groups=channel) - mu_y2
-    sigma_xy = F.conv2d(x * y, window, padding=0, groups=channel) - mu_xy
-
-    c1 = (0.01 * data_range) ** 2
-    c2 = (0.03 * data_range) ** 2
-
-    ssim_map = ((2 * mu_xy + c1) * (2 * sigma_xy + c2)) / (
-        (mu_x2 + mu_y2 + c1) * (sigma_x2 + sigma_y2 + c2) + eps
-    )
-    return ssim_map.mean()
-
-
-def msssim_score(
-    x: torch.Tensor,
-    y: torch.Tensor,
-    window_size: int = 11,
-    data_range: float = 1.0,
-    eps: float = 1e-8,
-) -> torch.Tensor:
-    """Compute a multi-scale SSIM score."""
-
-    x = squeeze_single_channel(x)
-    y = squeeze_single_channel(y)
-
-    weights = torch.tensor(
-        [0.0448, 0.2856, 0.3001, 0.2363, 0.1333], device=x.device, dtype=x.dtype
-    )
-    mssim_values = []
-    mcs_values = []
-
-    for _ in range(len(weights)):
-        x = squeeze_single_channel(x)
-        y = squeeze_single_channel(y)
-        _, channel, height, width = x.shape
-        real_window_size = min(window_size, height, width)
-        window = create_gaussian_window(real_window_size, channel, x.device, x.dtype)
-
-        mu_x = F.conv2d(x, window, padding=0, groups=channel)
-        mu_y = F.conv2d(y, window, padding=0, groups=channel)
-        mu_x2 = mu_x.pow(2)
-        mu_y2 = mu_y.pow(2)
-        mu_xy = mu_x * mu_y
-
-        sigma_x2 = F.conv2d(x * x, window, padding=0, groups=channel) - mu_x2
-        sigma_y2 = F.conv2d(y * y, window, padding=0, groups=channel) - mu_y2
-        sigma_xy = F.conv2d(x * y, window, padding=0, groups=channel) - mu_xy
-
-        c1 = (0.01 * data_range) ** 2
-        c2 = (0.03 * data_range) ** 2
-
-        mcs = (2 * sigma_xy + c2) / (sigma_x2 + sigma_y2 + c2 + eps)
-        ssim_map = ((2 * mu_xy + c1) * (2 * sigma_xy + c2)) / (
-            (mu_x2 + mu_y2 + c1) * (sigma_x2 + sigma_y2 + c2) + eps
-        )
-        mssim_values.append(ssim_map.mean())
-        mcs_values.append(mcs.mean())
-
-        x = F.avg_pool2d(x, kernel_size=2, stride=2)
-        y = F.avg_pool2d(y, kernel_size=2, stride=2)
-
-    mssim_values = torch.stack(mssim_values)
-    mcs_values = torch.stack(mcs_values)
-    mssim_values = (mssim_values + 1) / 2
-    mcs_values = (mcs_values + 1) / 2
-
-    return torch.prod((mcs_values[:-1] ** weights[:-1]) * (mssim_values[-1] ** weights[-1]))
-
-
-def calc_psnr_like_reference(
-    pred: torch.Tensor,
-    target: torch.Tensor,
-    scale: int = 2,
-    data_range: float = 1.0,
-    eps: float = 1e-10,
-) -> torch.Tensor:
-    """Compute PSNR with the same border crop used by the reference repo."""
-
-    diff = (pred - target) / data_range
-    shave = scale + 6
-    if diff.size(-2) <= 2 * shave or diff.size(-1) <= 2 * shave:
-        valid = diff
-    else:
-        valid = diff[..., shave:-shave, shave:-shave]
-    mse = valid.pow(2).mean()
-    return -10.0 * torch.log10(torch.clamp(mse, min=eps))
-
-
-class SRCombinedLoss(nn.Module):
-    """Super-resolution loss: L1 plus MS-SSIM, matching the notebook flow."""
-
-    def __init__(self, msssim_weight: float = 0.6) -> None:
-        super().__init__()
-        self.msssim_weight = msssim_weight
-        self.l1_weight = 1.0 - msssim_weight
-        self.l1 = nn.L1Loss()
-
-    def forward(self, input: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-        pred_norm, target_norm = normalize_pair_per_sample(input, target)
-        l1_term = self.l1(pred_norm, target_norm)
-        msssim_term = 1.0 - msssim_score(pred_norm, target_norm, data_range=1.0)
-        return self.l1_weight * l1_term + self.msssim_weight * msssim_term
 
 
 def parse_devices(raw: str) -> int | list[int]:
@@ -785,6 +591,9 @@ def make_transforms(
     data_ops: list[Any] = [Unsqueeze(0)]
     label_ops: list[Any] = []
 
+    if spec.instance_norm:
+        data_ops.append(InstanceNormalization(axis=(1, 2)))
+
     if spec.needs_padcrop and split in {"train", "val"}:
         data_ops.append(
             PadCrop(
@@ -948,6 +757,7 @@ def build_model(
     bce_weight: float,
     dice_weight: float,
     superres_output_shape: tuple[int, int] | None,
+    linear_head: bool = False,
 ) -> L.LightningModule:
     """Build a Lightning model for the selected task.
 
@@ -1004,67 +814,101 @@ def build_model(
         candidate_kwargs["loss_long"] = False
         candidate_kwargs["output_shape"] = superres_output_shape
         if model_name == "deeplabv3":
-            candidate_kwargs["pred_head"] = DeepLabV3RegressionHead(
-                in_channels=2048,
-                out_channels=1,
-            )
+            if linear_head:
+                candidate_kwargs["pred_head"] = nn.Conv2d(2048, 1, kernel_size=1)
+            else:
+                candidate_kwargs["pred_head"] = DeepLabV3RegressionHead(
+                    in_channels=2048,
+                    out_channels=1,
+                )
 
     elif task_type == "binary":
-        pass
+        if model_name == "deeplabv3" and linear_head:
+            candidate_kwargs["pred_head"] = nn.Conv2d(2048, 1, kernel_size=1)
+
+    elif task_type == "multiclass":
+        if model_name == "deeplabv3" and linear_head:
+            candidate_kwargs["pred_head"] = nn.Conv2d(2048, num_classes, kernel_size=1)
 
     model_kwargs = _build_kwargs_for_constructor(model_cls, candidate_kwargs)
     return model_cls(**model_kwargs)
 
 
-def _cat_predictions(predictions: list[Any]) -> torch.Tensor:
-    """Concatenate ``trainer.predict`` outputs into one tensor.
+def to_numpy(tensor: Any) -> np.ndarray:
+    """Convert a tensor to a NumPy array on CPU.
 
     Parameters
     ----------
-    predictions : list
-            Outputs from ``trainer.predict``.
+    tensor : Any
+            Input tensor.
 
     Returns
     -------
-    torch.Tensor
-            Concatenated prediction tensor.
-
-    Raises
-    ------
-    RuntimeError
-            If predictions are empty.
+    np.ndarray
+            NumPy array on CPU.
     """
 
-    if not predictions:
-        raise RuntimeError("No predictions were returned by trainer.predict().")
-    first = predictions[0]
-    if isinstance(first, dict):
-        logits = [pred["logits"] for pred in predictions]
-    elif isinstance(first, (list, tuple)):
-        logits = [pred[0] for pred in predictions]
+    if isinstance(tensor, torch.Tensor):
+        return tensor.cpu().numpy()
     else:
-        logits = predictions
-    return torch.cat(logits, dim=0)
+        return np.asarray(tensor)
 
 
-def _stack_targets(dataset: Any) -> torch.Tensor:
-    """Collect and stack labels from a dataset.
+def to_2d(arr: np.ndarray | torch.Tensor) -> np.ndarray | torch.Tensor:
+    if arr.ndim == 2:
+        return arr
+    elif arr.ndim == 3:
+        return arr[0]
+    elif arr.ndim == 4 and arr.shape[0] == 1:
+        return arr[0, 0]
+    else:
+        raise ValueError(f"Cannot convert array with shape {arr.shape} to 2D.")
 
-    Parameters
-    ----------
-    dataset : Any
-            Dataset yielding ``(x, y)`` samples.
 
-    Returns
-    -------
-    torch.Tensor
-            Stacked label tensor.
-    """
+def save_multi_segmentation_plots(
+    num_classes: int,
+    data_info: Dict[str | int, Any],
+    output_dir: Path,
+    class_colors=None,
+) -> Any:
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-    return torch.stack(
-        [torch.as_tensor(dataset[i][1]) for i in range(len(dataset))],
-        dim=0,
-    )
+    for k, v in data_info.items():
+        data = to_numpy(to_2d(v["data"]))
+        label = to_numpy(to_2d(v["label"]))
+        prediction = to_numpy(to_2d(v["prediction"]))
+        fig = plot_segmentation_data(
+            num_classes=num_classes,
+            data=data,
+            label=label,
+            prediction=prediction,
+            class_colors=class_colors,
+        )
+        fig_path = output_dir / f"{k}.png"
+        fig.savefig(fig_path)
+        print(f"Figure saved to: {fig_path}")
+
+
+def save_multi_regression_plots(
+    data_info: Dict[str | int, Any],
+    output_dir: Path,
+    show_difference: bool = True,
+) -> Any:
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    for k, v in data_info.items():
+        data = to_numpy(to_2d(v["data"]))
+        label = to_numpy(to_2d(v["label"]))
+        prediction = to_numpy(to_2d(v["prediction"]))
+        fig = plot_regression_data(
+            data=data,
+            label=label,
+            prediction=prediction,
+            show_difference=show_difference,
+        )
+        fig_path = output_dir / f"{k}.png"
+        fig.savefig(fig_path)
+        print(f"Figure saved to: {fig_path}")
 
 
 def evaluate(
@@ -1075,7 +919,9 @@ def evaluate(
     num_classes: int,
     binary_selection_metric: str,
     threshold: float | None,
-    superres_output_shape: tuple[int, int] | None,
+    log_dir: Path,
+    num_samples=10,
+    ckpt_name: str = "",
 ) -> dict[str, float]:
     """Evaluate trained model on validation and test splits.
 
@@ -1101,122 +947,278 @@ def evaluate(
     dict of str to float
             Evaluation metrics.
     """
+    device = trainer.strategy.root_device.type if trainer.strategy else model.device
 
-    val_predictions = trainer.predict(
-        model=model, dataloaders=data_module.val_dataloader()
+    print(
+        f"Evaluating model. Device: {device}, task type: {task_type}, num classes: {num_classes}"
     )
-    test_predictions = trainer.predict(
-        model=model, dataloaders=data_module.test_dataloader()
-    )
-
-    val_logits = _cat_predictions(val_predictions)
-    test_logits = _cat_predictions(test_predictions)
-    val_targets = _stack_targets(data_module.val_dataset)
-    test_targets = _stack_targets(data_module.test_dataset)
+    prediction_model = WithTargets(
+        return_dict=True, return_y=True, output_device=device
+    )(model)
 
     if task_type == "multiclass":
-        if val_targets.ndim == 4 and val_targets.shape[1] == 1:
-            val_targets = val_targets.squeeze(1)
-        if test_targets.ndim == 4 and test_targets.shape[1] == 1:
-            test_targets = test_targets.squeeze(1)
 
-        val_pred = torch.argmax(val_logits, dim=1).cpu()
-        test_pred = torch.argmax(test_logits, dim=1).cpu()
-        val_targets = val_targets.long().cpu()
-        test_targets = test_targets.long().cpu()
+        def _compute_multiclass_segmentation_metrics(loader, name=None, indices=None):
+            results = trainer.predict(prediction_model, dataloaders=loader)
+            logits = stack_preallocated(results, key="logits")
+            targets = stack_preallocated(results, key="y")
+            # Free up memory immediately after stacking to avoid OOM on large datasets
+            del results
+            gc.collect()
+            torch.cuda.empty_cache()
 
-        miou = torchmetrics.JaccardIndex(
-            task="multiclass",
-            num_classes=num_classes,
-            average="macro",
+            metrics = compute_multiclass_segmentation_metrics(
+                logits=logits,
+                targets=targets,
+                num_classes=num_classes,
+                device=str(device),
+            )
+
+            if name:
+                metrics = {f"{name}/{k}": v for k, v in metrics.items()}
+
+            metrics = {k: float(v) for k, v in metrics.items()}
+
+            if indices is not None:
+                logits = to_numpy(logits[indices])
+                targets = to_numpy(targets[indices])
+                return metrics, logits, targets
+            else:
+                return metrics
+
+        metrics = {}
+
+        val_indices = np.linspace(
+            0, len(data_module.val_dataset) - 1, num=num_samples, dtype=int
+        ).tolist()
+        val_metrics, val_logits, val_targets = _compute_multiclass_segmentation_metrics(
+            data_module.val_dataloader(), name="val", indices=val_indices
         )
-        acc = torchmetrics.Accuracy(
-            task="multiclass",
-            num_classes=num_classes,
-            average="micro",
-        )
-        return {
-            "val_miou": float(miou(val_pred, val_targets).item()),
-            "test_miou": float(miou(test_pred, test_targets).item()),
-            "test_accuracy": float(acc(test_pred, test_targets).item()),
+        figs_metadata = {
+            f"{ckpt_name}_val_{index}": {
+                "data": data_module.val_dataset[index][0],
+                "label": val_targets[i],
+                "prediction": val_logits[i],
+            }
+            for i, index in enumerate(val_indices)
         }
+        save_multi_segmentation_plots(
+            num_classes=num_classes,
+            data_info=figs_metadata,
+            output_dir=log_dir / "prediction_plots",
+        )
 
-    if task_type == "binary":
-        if val_targets.ndim == 4 and val_targets.shape[1] == 1:
-            val_targets = val_targets.squeeze(1)
-        if test_targets.ndim == 4 and test_targets.shape[1] == 1:
-            test_targets = test_targets.squeeze(1)
+        test_indices = np.linspace(
+            0, len(data_module.test_dataset) - 1, num=num_samples, dtype=int
+        ).tolist()
+        test_metrics, test_logits, test_targets = (
+            _compute_multiclass_segmentation_metrics(
+                data_module.test_dataloader(), name="test", indices=test_indices
+            )
+        )
+        figs_metadata = {
+            f"{ckpt_name}_test_{index}": {
+                "data": data_module.test_dataset[index][0],
+                "label": test_targets[i],
+                "prediction": test_logits[i],
+            }
+            for i, index in enumerate(test_indices)
+        }
+        save_multi_segmentation_plots(
+            num_classes=num_classes,
+            data_info=figs_metadata,
+            output_dir=log_dir / "prediction_plots",
+        )
 
-        metric_device = val_logits.device
-        val_logits = val_logits.to(metric_device)
-        test_logits = test_logits.to(metric_device)
-        val_targets = val_targets.to(metric_device)
-        test_targets = test_targets.to(metric_device)
+        metrics.update(val_metrics)
+        metrics.update(test_metrics)
+        return metrics
 
-        if val_logits.ndim == 4 and val_logits.shape[1] == 1:
-            val_logits = val_logits.squeeze(1)
-        if test_logits.ndim == 4 and test_logits.shape[1] == 1:
-            test_logits = test_logits.squeeze(1)
+    elif task_type == "binary":
+
+        def threshold_search(loader):
+            results = trainer.predict(prediction_model, dataloaders=loader)
+            logits = stack_preallocated(results, key="logits")
+            targets = stack_preallocated(results, key="y")
+            best_threshold, _ = search_best_threshold(
+                logits=logits,
+                targets=targets,
+                metric_name=binary_selection_metric,
+                apply_sigmoid=True,
+            )
+            return best_threshold
+
+        def _compute_binary_segmentation_metrics(
+            loader, threshold, name=None, indices=None
+        ):
+            results = trainer.predict(prediction_model, dataloaders=loader)
+            logits = stack_preallocated(results, key="logits")
+            targets = stack_preallocated(results, key="y")
+            # Free up memory immediately after stacking to avoid OOM on large datasets
+            del results
+            gc.collect()
+            torch.cuda.empty_cache()
+
+            metrics = compute_binary_segmentation_metrics(
+                logits=logits,
+                targets=targets,
+                threshold=threshold,
+                apply_sigmoid=True,
+                device=str(device),
+            )
+
+            if name:
+                metrics = {f"{name}/{k}": v for k, v in metrics.items()}
+
+            metrics = {k: float(v) for k, v in metrics.items()}
+
+            if indices is not None:
+                logits = to_numpy(logits[indices])
+                targets = to_numpy(targets[indices])
+                return metrics, logits, targets
+            else:
+                return metrics
 
         if threshold is not None:
             best_threshold = float(threshold)
         else:
-            best_threshold, _ = search_best_threshold(
-                logits=val_logits,
-                targets=val_targets,
-                metric_name=binary_selection_metric,
-                apply_sigmoid=True,
+            best_threshold = threshold_search(data_module.val_dataloader())
+
+        # Free up memory immediately after threshold search to avoid OOM on large datasets
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        metrics = {}
+
+        val_indices = np.linspace(
+            0, len(data_module.val_dataset) - 1, num=num_samples, dtype=int
+        ).tolist()
+        val_metrics, val_logits, val_targets = _compute_binary_segmentation_metrics(
+            data_module.val_dataloader(),
+            threshold=best_threshold,
+            name="val",
+            indices=val_indices,
+        )
+        figs_metadata = {
+            f"{ckpt_name}_val_{index}": {
+                "data": data_module.val_dataset[index][0],
+                "label": val_targets[i],
+                "prediction": val_logits[i],
+            }
+            for i, index in enumerate(val_indices)
+        }
+        save_multi_segmentation_plots(
+            num_classes=2,
+            data_info=figs_metadata,
+            output_dir=log_dir / "prediction_plots",
+            class_colors={0: "#000000", 1: "#FFFFFF"},
+        )
+
+        test_indices = np.linspace(
+            0, len(data_module.test_dataset) - 1, num=num_samples, dtype=int
+        ).tolist()
+        test_metrics, test_logits, test_targets = _compute_binary_segmentation_metrics(
+            data_module.test_dataloader(),
+            threshold=best_threshold,
+            name="test",
+            indices=test_indices,
+        )
+        figs_metadata = {
+            f"{ckpt_name}_test_{index}": {
+                "data": data_module.test_dataset[index][0],
+                "label": test_targets[i],
+                "prediction": test_logits[i],
+            }
+            for i, index in enumerate(test_indices)
+        }
+        save_multi_segmentation_plots(
+            num_classes=2,
+            data_info=figs_metadata,
+            output_dir=log_dir / "prediction_plots",
+            class_colors={0: "#000000", 1: "#FFFFFF"},
+        )
+
+        metrics.update(val_metrics)
+        metrics.update(test_metrics)
+        metrics["best_threshold"] = float(best_threshold)
+        return metrics
+
+    elif task_type == "regression":
+
+        def _compute_regression_metrics(loader, name=None, indices=None):
+            results = trainer.predict(prediction_model, dataloaders=loader)
+            logits = stack_preallocated(results, key="logits")
+            targets = stack_preallocated(results, key="y")
+            # Free up memory immediately after stacking to avoid OOM on large datasets
+            del results
+            gc.collect()
+            torch.cuda.empty_cache()
+
+            metrics = compute_regression_metrics(
+                logits=logits,
+                targets=targets,
+                device=str(device),
             )
 
-        metrics = compute_binary_segmentation_metrics(
-            logits=test_logits,
-            targets=test_targets,
-            threshold=best_threshold,
-            apply_sigmoid=True,
-            device=str(metric_device),
-        )
-        metrics["threshold"] = float(best_threshold)
-        return {k: float(v) for k, v in metrics.items()}
+            if name:
+                metrics = {f"{name}/{k}": v for k, v in metrics.items()}
 
-    if val_logits.ndim == 4 and val_logits.shape[1] == 1:
-        val_logits = val_logits.squeeze(1)
-    if test_logits.ndim == 4 and test_logits.shape[1] == 1:
-        test_logits = test_logits.squeeze(1)
-    if val_targets.ndim == 4 and val_targets.shape[1] == 1:
-        val_targets = val_targets.squeeze(1)
-    if test_targets.ndim == 4 and test_targets.shape[1] == 1:
-        test_targets = test_targets.squeeze(1)
+            metrics = {k: float(v) for k, v in metrics.items()}
 
-    if superres_output_shape is not None:
-        val_pred_norm, val_target_norm = normalize_pair_per_sample(val_logits, val_targets)
-        test_pred_norm, test_target_norm = normalize_pair_per_sample(test_logits, test_targets)
-        val_mse = torch.mean((val_pred_norm.float().cpu() - val_target_norm.float().cpu()) ** 2)
-        test_mse = torch.mean((test_pred_norm.float().cpu() - test_target_norm.float().cpu()) ** 2)
-        test_mae = torch.mean(
-            torch.abs(test_pred_norm.float().cpu() - test_target_norm.float().cpu())
+            if indices is not None:
+                logits = to_numpy(logits[indices])
+                targets = to_numpy(targets[indices])
+                return metrics, logits, targets
+            else:
+                return metrics
+
+        metrics = {}
+        val_indices = np.linspace(
+            0, len(data_module.val_dataset) - 1, num=num_samples, dtype=int
+        ).tolist()
+        val_metrics, val_logits, val_targets = _compute_regression_metrics(
+            data_module.val_dataloader(), name="val", indices=val_indices
         )
-        val_psnr = calc_psnr_like_reference(val_pred_norm, val_target_norm, scale=2)
-        test_psnr = calc_psnr_like_reference(test_pred_norm, test_target_norm, scale=2)
-        val_ssim = ssim_score(val_pred_norm, val_target_norm, data_range=1.0)
-        test_ssim = ssim_score(test_pred_norm, test_target_norm, data_range=1.0)
-        return {
-            "val_mse": float(val_mse.item()),
-            "test_mse": float(test_mse.item()),
-            "test_mae": float(test_mae.item()),
-            "val_psnr": float(val_psnr.item()),
-            "test_psnr": float(test_psnr.item()),
-            "val_ssim": float(val_ssim.item()),
-            "test_ssim": float(test_ssim.item()),
+        figs_metadata = {
+            f"{ckpt_name}_val_{index}": {
+                "data": data_module.val_dataset[index][0],
+                "label": val_targets[i],
+                "prediction": val_logits[i],
+            }
+            for i, index in enumerate(val_indices)
         }
+        save_multi_regression_plots(
+            data_info=figs_metadata,
+            output_dir=log_dir / "prediction_plots",
+            show_difference=True,
+        )
 
-    val_mse = torch.mean((val_logits.float().cpu() - val_targets.float().cpu()) ** 2)
-    test_mse = torch.mean((test_logits.float().cpu() - test_targets.float().cpu()) ** 2)
-    test_mae = torch.mean(torch.abs(test_logits.float().cpu() - test_targets.float().cpu()))
-    return {
-        "val_mse": float(val_mse.item()),
-        "test_mse": float(test_mse.item()),
-        "test_mae": float(test_mae.item()),
-    }
+        test_indices = np.linspace(
+            0, len(data_module.test_dataset) - 1, num=num_samples, dtype=int
+        ).tolist()
+        test_metrics, test_logits, test_targets = _compute_regression_metrics(
+            data_module.test_dataloader(), name="test", indices=test_indices
+        )
+        figs_metadata = {
+            f"{ckpt_name}_test_{index}": {
+                "data": data_module.test_dataset[index][0],
+                "label": test_targets[i],
+                "prediction": test_logits[i],
+            }
+            for i, index in enumerate(test_indices)
+        }
+        save_multi_regression_plots(
+            data_info=figs_metadata,
+            output_dir=log_dir / "prediction_plots",
+            show_difference=True,
+        )
+
+        metrics.update(val_metrics)
+        metrics.update(test_metrics)
+        return metrics
+
+    else:
+        raise ValueError(f"Unsupported task type: {task_type}")
 
 
 def parse_args() -> argparse.Namespace:
@@ -1239,9 +1241,7 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Model architecture to use.",
     )
-    parser.add_argument(
-        "--task", default=None, help="Task name (e.g. faults, facies)."
-    )
+    parser.add_argument("--task", default=None, help="Task name (e.g. faults, facies).")
     parser.add_argument(
         "--dataset", default=None, help="Dataset name (e.g. thebe, tgs)."
     )
@@ -1385,6 +1385,16 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Optional YAML file to save evaluation results.",
     )
+
+    parser.add_argument(
+        "--linear_head",
+        action="store_true",
+        help=(
+            "Use a linear prediction head instead of the default for the selected model. "
+            "For DeepLabV3, the linear head consists of adaptive average pooling followed by a fully connected layer. "
+        ),
+        default=False,
+    )
     return parser.parse_args()
 
 
@@ -1407,8 +1417,10 @@ def main() -> None:
         )
 
     spec = DATASET_SPECS[spec_key]
-    root_data_dir = args.root_data_dir
+    root_data_dir = Path(args.root_data_dir)
     label_subdir = args.label_subdir or spec.label_subdir
+    if label_subdir is not None:
+        label_subdir = Path(label_subdir)
 
     if not root_data_dir.exists():
         raise FileNotFoundError(f"Processed data directory not found: {root_data_dir}")
@@ -1513,6 +1525,7 @@ def main() -> None:
             bce_weight=args.bce_weight,
             dice_weight=args.dice_weight,
             superres_output_shape=spec.superres_output_shape,
+            linear_head=args.linear_head,
         )
 
         callbacks: list[Any] = []
@@ -1520,7 +1533,9 @@ def main() -> None:
             args.progress_bar_refresh_rate > 0 and fast_dev_run is False
         )
         if enable_progress_bar:
-            callbacks.append(TQDMProgressBar(refresh_rate=args.progress_bar_refresh_rate))
+            callbacks.append(
+                TQDMProgressBar(refresh_rate=args.progress_bar_refresh_rate)
+            )
 
         best_checkpoint: ModelCheckpoint | None = None
         last_checkpoint: ModelCheckpoint | None = None
@@ -1585,7 +1600,9 @@ def main() -> None:
         trainer_params = {
             "max_epochs": args.max_epochs,
             "logger": (not evaluate_only) and (not args.disable_logger),
-            "enable_checkpointing": args.enable_checkpointing and fast_dev_run is False and not evaluate_only,
+            "enable_checkpointing": args.enable_checkpointing
+            and fast_dev_run is False
+            and not evaluate_only,
             "accelerator": args.accelerator,
             "devices": devices,
             "precision": precision,
@@ -1612,9 +1629,11 @@ def main() -> None:
             trainer.fit(
                 model,
                 data_module,
-                ckpt_path=str(args.resume_from_checkpoint)
-                if args.resume_from_checkpoint is not None
-                else None,
+                ckpt_path=(
+                    str(args.resume_from_checkpoint)
+                    if args.resume_from_checkpoint is not None
+                    else None
+                ),
             )
 
         if args.step in {"evaluate", "train-evaluate"}:
@@ -1635,7 +1654,9 @@ def main() -> None:
                 num_classes=spec.num_classes,
                 binary_selection_metric=args.binary_selection_metric,
                 threshold=args.threshold,
-                superres_output_shape=spec.superres_output_shape,
+                log_dir=log_dir,
+                num_samples=10,
+                ckpt_name="final_model",
             )
             results["final_model"] = final_results
 
@@ -1679,11 +1700,17 @@ def main() -> None:
                         num_classes=spec.num_classes,
                         binary_selection_metric=args.binary_selection_metric,
                         threshold=args.threshold,
-                        superres_output_shape=spec.superres_output_shape,
+                        log_dir=log_dir,
+                        num_samples=10,
+                        ckpt_name=checkpoint_name,
                     )
                     results[f"checkpoint_{checkpoint_name}"] = checkpoint_results
 
-        if fast_dev_run is False and args.step in {"evaluate", "train-evaluate"} and not evaluate_only:
+        if (
+            fast_dev_run is False
+            and args.step in {"evaluate", "train-evaluate"}
+            and not evaluate_only
+        ):
             print("\nEvaluation Results")
             for model_name, model_results in results.items():
                 print(f"\n[{model_name}]")
@@ -1691,7 +1718,9 @@ def main() -> None:
                     print(f"{key:20s}: {value:.6f}")
 
             results_yaml = log_dir / "results.yaml"
-            _save_yaml(results_yaml, {k: _serialize_for_yaml(v) for k, v in results.items()})
+            _save_yaml(
+                results_yaml, {k: _serialize_for_yaml(v) for k, v in results.items()}
+            )
             print(f"\nSaved results to: {results_yaml}")
 
             if args.results_output is not None:
