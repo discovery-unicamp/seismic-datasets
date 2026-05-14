@@ -34,7 +34,7 @@ from minerva.transforms.transform import (
 
 from utils.data import NumpyFolderReader, NumpyPatchReader
 from utils.loss import BCEDiceLoss, SRCombinedLoss, MSEWithSqueeze
-from utils.transforms import InstanceNormalization
+from utils.transforms import InstanceNormalization, BinarizeLabel
 from utils.plot import plot_segmentation_data, plot_regression_data
 from utils.metrics import (
     compute_binary_segmentation_metrics,
@@ -93,6 +93,7 @@ class DatasetSpec:
     pad_w: int | None = None
     superres_output_shape: tuple[int, int] | None = None
     instance_norm: bool = False
+    binarize_label: bool = False
 
 
 SUPPORTED_MODELS: tuple[str, ...] = ("deeplabv3", "unet")
@@ -112,6 +113,7 @@ DATASET_SPECS: dict[tuple[str, str], DatasetSpec] = {
         key_index=[0, 1],
         needs_padcrop=False,
         instance_norm=True,
+        binarize_label=True,
     ),
     (
         "facies",
@@ -590,6 +592,9 @@ def make_transforms(
 
     data_ops: list[Any] = [Unsqueeze(0)]
     label_ops: list[Any] = []
+
+    if spec.binarize_label:
+        label_ops.append(BinarizeLabel())
 
     if spec.instance_norm:
         data_ops.append(InstanceNormalization(axis=(1, 2)))
