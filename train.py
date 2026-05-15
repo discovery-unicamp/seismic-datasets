@@ -1716,7 +1716,6 @@ def main() -> None:
         if (
             fast_dev_run is False
             and args.step in {"evaluate", "train-evaluate"}
-            and not evaluate_only
         ):
             print("\nEvaluation Results")
             for model_name, model_results in results.items():

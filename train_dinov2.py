@@ -851,6 +851,7 @@ def build_model(
         raise ValueError("Pretrained backbone path must be provided when pretrained=True.")
 
     if pretrained_backbone_path:
+        
         model = FromPretrained(
             model=model,
             ckpt_path=pretrained_backbone_path,
@@ -1743,7 +1744,6 @@ def main() -> None:
         if (
             fast_dev_run is False
             and args.step in {"evaluate", "train-evaluate"}
-            and not evaluate_only
         ):
             print("\nEvaluation Results")
             for model_name, model_results in results.items():
