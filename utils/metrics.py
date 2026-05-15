@@ -367,53 +367,86 @@ def compute_binary_segmentation_metrics(
     device: Optional[str] = None,
     apply_sigmoid: bool = True,
     auprc_thresholds: Optional[int] = 100,
+    chunk_size: int = 50_000_000,
 ) -> Dict[str, float]:
-    """
-    logits:  (N, H, W)
-    targets: (N, H, W)
-    """
+
     if logits.ndim == 4 and logits.shape[1] == 1:
         logits = logits.squeeze(1)
     if targets.ndim == 4 and targets.shape[1] == 1:
         targets = targets.squeeze(1)
 
     device = torch.device(device) if device is not None else logits.device
+
+    logits = logits.to(device)
+    targets = targets.to(device).bool()
+
     if apply_sigmoid:
         probs = torch.sigmoid(logits)
     else:
         probs = logits
-    preds = (probs >= threshold).long()
-    targets = targets.long()
 
-    preds = preds.to(device)
-    targets = targets.to(device)
-    probs = probs.to(device)
+    probs = probs.reshape(-1)
+    targets = targets.reshape(-1)
 
-    metric_fns = {
-        "pixel_accuracy": torchmetrics.classification.BinaryAccuracy().to(device),
-        "precision": torchmetrics.classification.BinaryPrecision().to(device),
-        "recall": torchmetrics.classification.BinaryRecall().to(device),
-        "specificity": torchmetrics.classification.BinarySpecificity().to(device),
-        "dice_f1": torchmetrics.classification.BinaryF1Score().to(device),
-        "iou_jaccard": torchmetrics.classification.BinaryJaccardIndex().to(device),
-        "mcc": torchmetrics.classification.BinaryMatthewsCorrCoef().to(device),
-        # Use a binned approximation to keep memory bounded on large volumes.
-        "auprc": torchmetrics.classification.BinaryAveragePrecision(
-            thresholds=auprc_thresholds
-        ).to(device),
+    tp = torch.tensor(0, device=device, dtype=torch.float64)
+    tn = torch.tensor(0, device=device, dtype=torch.float64)
+    fp = torch.tensor(0, device=device, dtype=torch.float64)
+    fn = torch.tensor(0, device=device, dtype=torch.float64)
+
+    # Binned AUPRC; validate_args=False avoids torch.unique validation
+    auprc_metric = torchmetrics.classification.BinaryAveragePrecision(
+        thresholds=auprc_thresholds,
+        validate_args=False,
+    ).to(device)
+
+    n = targets.numel()
+
+    for start in range(0, n, chunk_size):
+        end = min(start + chunk_size, n)
+
+        p = probs[start:end]
+        t = targets[start:end]
+
+        pred = p >= threshold
+
+        tp += (pred & t).sum()
+        tn += ((~pred) & (~t)).sum()
+        fp += (pred & (~t)).sum()
+        fn += ((~pred) & t).sum()
+
+        auprc_metric.update(p, t.long())
+
+    eps = 1e-12
+
+    pixel_accuracy = (tp + tn) / (tp + tn + fp + fn + eps)
+    precision = tp / (tp + fp + eps)
+    recall = tp / (tp + fn + eps)
+    specificity = tn / (tn + fp + eps)
+    dice_f1 = 2 * tp / (2 * tp + fp + fn + eps)
+    iou_jaccard = tp / (tp + fp + fn + eps)
+
+    numerator = tp * tn - fp * fn
+    denominator = torch.sqrt((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn))
+    mcc = numerator / (denominator + eps)
+
+    auprc = auprc_metric.compute()
+
+    metrics = {
+        "pixel_accuracy": pixel_accuracy.item(),
+        "precision": precision.item(),
+        "recall": recall.item(),
+        "specificity": specificity.item(),
+        "dice_f1": dice_f1.item(),
+        "iou_jaccard": iou_jaccard.item(),
+        "mcc": mcc.item(),
+        "auprc": auprc.item(),
     }
 
-    metrics = {}
-    for metric_name, metric_fn in metric_fns.items():
-        print(f"Computing {metric_name}...")
-        if metric_name == "auprc":
-            metrics[metric_name] = metric_fn(probs, targets).item()
-        else:
-            metrics[metric_name] = metric_fn(preds, targets).item()
+    metrics["balanced_accuracy"] = 0.5 * (
+        metrics["recall"] + metrics["specificity"]
+    )
 
-    metrics["balanced_accuracy"] = 0.5 * (metrics["recall"] + metrics["specificity"])
     return metrics
-
 
 def _squeeze_single_channel(x: torch.Tensor) -> torch.Tensor:
     """Ensure a tensor has an explicit singleton channel dimension."""
