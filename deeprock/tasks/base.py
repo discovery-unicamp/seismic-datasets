@@ -12,6 +12,8 @@ from torchmetrics import (
     MeanSquaredError,
     MeanAbsoluteError,
     StructuralSimilarityIndexMeasure,
+)
+from torchmetrics.classification import (
     # binary
     BinaryAccuracy,
     BinaryPrecision,
