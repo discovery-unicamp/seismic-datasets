@@ -2,10 +2,8 @@ import numpy as np
 from minerva.transforms.transform import CastTo, TransformPipeline
 
 
-from deeprock.datamodules.base import DeepRockDataModule, DeepRockDataset
-from deeprock.utils.metrics import compute_binary_segmentation_metrics
+from deeprock.datamodules.base import DeepRockDataModule
 from deeprock.utils.data import NumpyFolderReader
-from deeprock.utils.loss import BCEDiceLoss
 
 
 def to_binary_mask(mask: np.ndarray) -> np.ndarray:
@@ -35,20 +33,3 @@ class SaltDataModule(DeepRockDataModule):
             "out_channels": 1,
         }
     }
-    norm_label = False
-    task = "salt"
-    task_type = "segmentation"
-
-    @classmethod
-    def metrics(cls):
-        return compute_binary_segmentation_metrics
-
-    @classmethod
-    def loss(cls):
-        return (
-            BCEDiceLoss(
-                bce_weight=0.5,
-                dice_weight=0.5,
-                pos_weight=None,  # optionally set this if positives are rare
-            ),
-        )

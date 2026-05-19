@@ -1,7 +1,4 @@
-import numpy as np
-import torch
 from minerva.transforms.transform import CastTo, TransformPipeline
-from torchmetrics import JaccardIndex, F1Score
 
 from deeprock.datamodules.base import DeepRockDataModule
 from deeprock.utils.data import NumpyFolderReader
@@ -73,33 +70,3 @@ class FaciesDataModule(DeepRockDataModule):
             "out_channels": 6,
         }
     }
-    norm_label = False
-    task = "facies"
-    task_type = "segmentation"
-
-    @property
-    def loss(self):
-        return torch.nn.CrossEntropyLoss(ignore_index=-1)
-
-    @property
-    def metrics(self):
-        mious = {
-            f"miou-{average}": JaccardIndex(
-                num_classes=self.AVAILABLE_DATASETS[self.dataset]["out_channels"],
-                task="multiclass",
-                average=average,
-                ignore_index=-1,
-            )
-            for average in ["macro", "micro", "weighted"]
-        }
-
-        f1_scores = {
-            f"f1-{average}": F1Score(
-                num_classes=self.AVAILABLE_DATASETS[self.dataset]["out_channels"],
-                task="multiclass",
-                average=average,
-                ignore_index=-1,
-            )
-            for average in ["macro", "micro", "weighted"]
-        }
-        return {**mious, **f1_scores}

@@ -11,36 +11,41 @@ from lightning.pytorch.callbacks import ModelCheckpoint
 from lightning.pytorch.loggers import CSVLogger
 
 
-from deeprock.datamodules import (
-    DeepRockDataModule,
-    ChannelIdentificationDataModule,
-    FaciesDataModule,
-    FaultsDataModule,
-    SaltDataModule,
-    SeismicAttributeDataModule,
-    SuperResolutionDataModule,
+from deeprock.tasks import (
+    DeepRockTask,
+    BinaryChannelIdentificationTask,
+    ChannelIdentificationTask,
+    FaciesTask,
+    FaultsTask,
+    SaltTask,
+    SeismicAttributeTask,
+    SuperResolutionTask,
 )
 from deeprock.model import DeepRockModel
 from deeprock.prediction_heads.linear import LinearSegmentationHead
 
-TASKS: Dict[str, Tuple[Callable[..., DeepRockDataModule], Dict[str, Any]]] = {
-    "channel_identification:cigChannel": (
-        ChannelIdentificationDataModule,
+TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
+    "binary_channel_identification:cigChannel": (
+        BinaryChannelIdentificationTask,
         {"dataset": "cigChannel"},
     ),
-    "facies:aicrowd_seamai": (FaciesDataModule, {"dataset": "aicrowd_seamai"}),
-    "faults:thebe": (FaultsDataModule, {"dataset": "thebe"}),
-    "salt:tgs": (SaltDataModule, {"dataset": "tgs"}),
+    "channel_identification:cigChannel": (
+        ChannelIdentificationTask,
+        {"dataset": "cigChannel"},
+    ),
+    "facies:aicrowd_seamai": (FaciesTask, {"dataset": "aicrowd_seamai"}),
+    "faults:thebe": (FaultsTask, {"dataset": "thebe"}),
+    "salt:tgs": (SaltTask, {"dataset": "tgs"}),
     "seismic_attribute_computation:F3:envelope": (
-        SeismicAttributeDataModule,
+        SeismicAttributeTask,
         {"dataset": "F3", "attribute": "envelope"},
     ),
     "seismic_attribute_computation:F3:semblance": (
-        SeismicAttributeDataModule,
+        SeismicAttributeTask,
         {"dataset": "F3", "attribute": "semblance"},
     ),
     "super_resolution:seismic_super_resolution": (
-        SuperResolutionDataModule,
+        SuperResolutionTask,
         {"dataset": "seismic_super_resolution"},
     ),
 }
@@ -76,44 +81,10 @@ def checkpointing_callbacks(ckpt_path: Path):
     return checkpoint_val, checkpoint_train, checkpoint_last
 
 
-def eval_checkpoint(
-    model: DeepRockModel,
-    datamodule: DeepRockDataModule,
-    checkpoint: Path,
-    logs_dir: Path,
-    run_name: str,
-    device: Literal["cpu", "gpu"] = "gpu",
-):
-    logger = CSVLogger(save_dir=logs_dir, version=run_name)
-    test_trainer = L.Trainer(accelerator=device, logger=logger)
-
-    test_trainer.test(model, datamodule=datamodule, ckpt_path=checkpoint)
-
-
-def vit_adapter(
-    backbone: nn.Module, input_data: torch.Tensor, task_type: str
-) -> torch.Tensor:
-    x = backbone.forward_features(input_data)
-    if task_type == "classification":
-        x = x["x_norm_clstoken"]
-    else:  # regression and segmentation use patch tokens and not CLS tokens
-        x = x["x_norm_patchtokens"]  # B, H_patches*W_patches, N
-        H, W = input_data.shape[-2:]
-        H_patches, W_patches = (
-            H // backbone.patch_size,
-            W // backbone.patch_size,
-        )
-        x = torch.transpose(x, -2, -1)  # B, N, H_patches*W_patches
-        x = x.view(
-            *x.shape[:-1], H_patches, W_patches
-        ).contiguous()  # B, N, H_patches, W_patches
-    return x
-
-
 def benchmark(
     backbone: nn.Module,
     task: str,
-    root_dir: Path,
+    data_dir: Path,
     logs_dir: Path,
     prediction_head: Union[Literal["linear"], nn.Module] = "linear",
     backbone_adapter: Optional[Callable] = None,
@@ -123,7 +94,7 @@ def benchmark(
     optimizer: type = torch.optim.Adam,
     norm: Optional[Literal["znorm", "clipnorm"]] = None,
     model_resolution: Optional[int] = None,
-    patch_size: Optional[Tuple[int, int]] = None,
+    crop_size: Optional[Tuple[int, int]] = None,
     channels: int = 3,
     enforce_interpolation: bool = True,
     device: Literal["cpu", "gpu"] = "gpu",
@@ -136,23 +107,25 @@ def benchmark(
             f"Invalid task: {task}! Task must be one of the following: {', '.join(TASKS)}"
         )
 
-    datamodule = selected_task[0](
-        root_dir=root_dir,
+    task = selected_task[0](
+        data_dir=data_dir,
         norm=norm,
         model_resolution=model_resolution,
-        patch_size=patch_size,
+        crop_size=crop_size,
         channels=channels,
         **selected_task[1],
     )
 
-    datamodule.setup()
+    task.setup()
 
-    meta_data = torch.from_numpy(datamodule.train_dataset[0][0]).unsqueeze(0).to("meta")
+    meta_data = (
+        torch.from_numpy(task.datamodule.train_dataset[0][0]).unsqueeze(0).to("meta")
+    )
     meta_backbone = copy.deepcopy(backbone).to("meta")
     meta_output = (
         meta_backbone(meta_data)
         if backbone_adapter is None
-        else backbone_adapter(meta_backbone, meta_data, datamodule.task_type)
+        else backbone_adapter(meta_backbone, meta_data, task.task_type)
     )
     if isinstance(prediction_head, nn.Module):
         meta_ph = copy.deepcopy(prediction_head).to("meta")
@@ -164,7 +137,7 @@ def benchmark(
         embed_dim = meta_output.shape[1]
         prediction_head = PREDICTION_HEADS[prediction_head](
             embed_dim=embed_dim,
-            out_channels=datamodule.out_channels,
+            out_channels=task.out_channels,
             model_resolution=None if enforce_interpolation else model_resolution,
         )
 
@@ -184,12 +157,12 @@ def benchmark(
         backbone=backbone,
         prediction_head=prediction_head,
         adapter=backbone_adapter,
-        loss_fn=datamodule.loss,
-        task_type=datamodule.task,
+        loss_fn=task.loss,
+        task_type=task.task_type,
         learning_rate=learning_rate,
-        train_metrics=datamodule.train_metrics,
-        val_metrics=datamodule.val_metrics,
-        test_metrics=datamodule.test_metrics,
+        train_metrics=task.train_metrics,
+        val_metrics=task.val_metrics,
+        test_metrics=task.test_metrics,
         optimizer=optimizer,
     )
 
@@ -208,85 +181,29 @@ def benchmark(
     )
 
     # Train + Val
-    trainer.fit(model, datamodule)
+    trainer.fit(model, task.datamodule)
 
     # Test Last Checkpoint
-    eval_checkpoint(
-        model,
-        datamodule,
-        checkpoint_last.last_model_path,
-        logs_dir,
-        "last",
+    task.eval(
+        model=model,
+        ckpt_path=checkpoint_last.last_model_path,
+        logs_dir=logs_dir,
+        run_name="last",
         device=device,
     )
     # Test Best Val Loss
-    eval_checkpoint(
-        model,
-        datamodule,
-        checkpoint_val.best_model_path,
-        logs_dir,
-        "best_val",
+    task.eval(
+        model=model,
+        ckpt_path=checkpoint_val.best_model_path,
+        logs_dir=logs_dir,
+        run_name="best_val",
         device=device,
     )
     # Test Best Train Loss
-    eval_checkpoint(
-        model,
-        datamodule,
-        checkpoint_train.best_model_path,
-        logs_dir,
-        "best_train",
+    task.eval(
+        model=model,
+        ckpt_path=checkpoint_train.best_model_path,
+        logs_dir=logs_dir,
+        run_name="best_train",
         device=device,
     )
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-
-    parser.add_argument(
-        "-f",
-        "--filename",
-        type=Path,
-        help="Zarr file to compute mask",
-        required=True,
-    )
-
-    parser.add_argument(
-        "-c",
-        "--chunk-shape",
-        type=List[int],
-        default=[128, 128, -1],
-        help="Chunk to be used in mask computation",
-    )
-
-    parser.add_argument(
-        "-e",
-        "--eps",
-        type=float,
-        default=1e-5,
-        help="Epsilon to be used in comparison between Min and Max, and also to check STD",
-    )
-
-    parser.add_argument(
-        "-s",
-        "--storage-format",
-        type=str,
-        default="YXZ",
-        help="Storage format in disk. Defaults to YXZ",
-    )
-
-    parser.add_argument(
-        "-o",
-        "--output",
-        type=Path,
-        help="Output file",
-        required=True,
-    )
-
-    parser.add_argument(
-        "-w",
-        "--overwrite",
-        action="store_true",
-        help="Ignore if file already exists",
-    )
-
-    args = parser.parse_args()

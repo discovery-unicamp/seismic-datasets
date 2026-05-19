@@ -3,7 +3,6 @@ from minerva.transforms.transform import CastTo, TransformPipeline
 
 
 from deeprock.datamodules.base import DeepRockDataModule
-from deeprock.utils.metrics import compute_binary_segmentation_metrics
 from deeprock.utils.data import NumpyFolderReader
 
 
@@ -30,14 +29,32 @@ class ChannelIdentificationDataModule(DeepRockDataModule):
                 ),
             },
             "data_transforms": TransformPipeline([CastTo("float32")]),
+            "label_transforms": TransformPipeline([CastTo("float32")]),
+            "out_channels": 1,
+        }
+    }
+
+
+class BinaryChannelIdentificationDataModule(DeepRockDataModule):
+    AVAILABLE_DATASETS = {
+        "cigChannel": {
+            "partition": "partition_method_random",
+            "readers": {
+                "train": (
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                ),
+                "test": (
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                ),
+                "val": (
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                    (NumpyFolderReader, dict(sort_method=["text"])),
+                ),
+            },
+            "data_transforms": TransformPipeline([CastTo("float32")]),
             "label_transforms": TransformPipeline([to_binary_mask, CastTo("float32")]),
             "out_channels": 1,
         }
     }
-    norm_label = False
-    task = "channel_identification"
-    task_type = "segmentation"
-
-    @classmethod
-    def metrics(cls):
-        return compute_binary_segmentation_metrics

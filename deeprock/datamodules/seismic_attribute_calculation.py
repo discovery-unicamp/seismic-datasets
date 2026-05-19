@@ -6,22 +6,7 @@ from minerva.transforms.transform import CastTo, TransformPipeline
 
 
 from deeprock.datamodules.base import DeepRockDataModule
-from deeprock.utils.metrics import compute_binary_segmentation_metrics
 from deeprock.utils.data import NumpyFolderReader
-
-
-class MSEWithSqueeze(torch.nn.Module):
-    def __init__(self):
-        super().__init__()
-        self.mse = torch.nn.MSELoss()
-
-    def forward(self, input, target):
-        # Squeeze the channel dimension if it exists
-        if input.dim() == 4 and input.size(1) == 1:
-            input = input.squeeze(1)
-        if target.dim() == 4 and target.size(1) == 1:
-            target = target.squeeze(1)
-        return self.mse(input, target)
 
 
 class SeismicAttributeDataModule(DeepRockDataModule):
@@ -47,9 +32,6 @@ class SeismicAttributeDataModule(DeepRockDataModule):
             "out_channels": 1,
         }
     }
-    norm_label = False
-    task = "seismic_attribute_calculation"
-    task_type = "regression"
 
     def __init__(
         self,
@@ -80,7 +62,3 @@ class SeismicAttributeDataModule(DeepRockDataModule):
     @property
     def label_relpath(self) -> Path:
         return Path("attributes") / self.attribute
-
-    @classmethod
-    def metrics(cls):
-        return compute_binary_segmentation_metrics

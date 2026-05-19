@@ -14,7 +14,7 @@ class DeepRockDataset(SimpleDataset):
     def __init__(
         self,
         stage: Literal["train", "val", "test"],
-        patch_size: Optional[Tuple[int, int]] = None,
+        crop_size: Optional[Tuple[int, int]] = None,
         model_resolution: Optional[int] = None,
         target_size: Optional[Tuple[int, int]] = None,
         norm: Optional[Literal["znorm", "clipnorm"]] = None,
@@ -22,15 +22,16 @@ class DeepRockDataset(SimpleDataset):
         seed: int = 42,
         data_transforms: Any = None,
         label_transforms: Any = None,
+        is_regression_task: bool = False,
         **kwargs,
     ):
         super().__init__(**kwargs)
-        if target_size is not None and patch_size is not None:
+        if target_size is not None and crop_size is not None:
             target_size = None
         self.current_epoch = 0
         self.stage = stage
         self.seed = seed
-        self.patch_size = patch_size
+        self.crop_size = crop_size
         self.model_resolution = model_resolution
         self.target_size = target_size
         self.norm = norm
@@ -48,19 +49,18 @@ class DeepRockDataset(SimpleDataset):
         generator = np.random.default_rng(seed=seed)
         shape = items[0].shape
         starting_point = [
-            int(generator.random() * (s - p + 1))
-            for p, s in zip(self.patch_size, shape)
+            int(generator.random() * (s - p + 1)) for p, s in zip(self.crop_size, shape)
         ]
-        sl = tuple([slice(s, s + p) for s, p in zip(starting_point, self.patch_size)])
+        sl = tuple([slice(s, s + p) for s, p in zip(starting_point, self.crop_size)])
         items = tuple([item[sl] for item in items])
         return items
 
     def _sliding_window(self, data: np.ndarray) -> Tuple[np.ndarray, list]:
-        strides = np.array(self.patch_size) // 2
+        strides = np.array(self.crop_size) // 2
         starting_points = []
         indexes = tuple(
             (
-                np.ceil((np.array(data.shape) - np.array(self.patch_size)) / strides)
+                np.ceil((np.array(data.shape) - np.array(self.crop_size)) / strides)
             ).astype(int)
             + 1
         )
@@ -70,13 +70,13 @@ class DeepRockDataset(SimpleDataset):
                 [
                     idx * stride if idx * stride + patch_len < ma else ma - patch_len
                     for idx, stride, patch_len, ma in zip(
-                        patch_index, strides, self.patch_size, data.shape
+                        patch_index, strides, self.crop_size, data.shape
                     )
                 ]
             )
             sl = [
                 slice(p, p + patch_len, None)
-                for p, patch_len in zip(point, self.patch_size)
+                for p, patch_len in zip(point, self.crop_size)
             ]
             starting_points.append(point)
             patches.append(data[tuple(sl)])
@@ -148,7 +148,7 @@ class DeepRockDataset(SimpleDataset):
         items = super().__getitem__(idx)
         meta = {}
         if (
-            self.patch_size is not None
+            self.crop_size is not None
         ):  # Model will be trained with RandomCrop and prediction will use a Sliding Window
             if self.stage == "train":
                 seed = (self.current_epoch + self.seed) * len(self) + idx
@@ -207,7 +207,7 @@ class DeepRockDataModule(L.LightningDataModule):
         self,
         root_dir: Path,
         dataset: str,
-        patch_size: Optional[Tuple[int, int]] = None,
+        crop_size: Optional[Tuple[int, int]] = None,
         model_resolution: Optional[int] = None,
         norm: Optional[Literal["znorm", "clipnorm"]] = None,
         channels: int = 3,
@@ -218,7 +218,7 @@ class DeepRockDataModule(L.LightningDataModule):
         super().__init__()
         self.root_dir = Path(root_dir)
         self.dataset = self.check_dataset(dataset)
-        self.patch_size = patch_size
+        self.crop_size = crop_size
         self.model_resolution = model_resolution
         self.norm = norm
         self.channels = channels
@@ -244,7 +244,7 @@ class DeepRockDataModule(L.LightningDataModule):
     def val_dataloader(self):
         return DataLoader(
             self.val_dataset,
-            batch_size=self.batch_size if self.patch_size is None else 1,
+            batch_size=self.batch_size if self.crop_size is None else 1,
             num_workers=torch.get_num_threads(),
             collate_fn=collate_fn,
             drop_last=False,
@@ -292,7 +292,7 @@ class DeepRockDataModule(L.LightningDataModule):
         ]
         return DeepRockDataset(
             stage=stage,
-            patch_size=self.patch_size,
+            crop_size=self.crop_size,
             model_resolution=self.model_resolution,
             target_size=dataset_config.get("target_size"),
             norm=self.norm,
@@ -320,26 +320,6 @@ class DeepRockDataModule(L.LightningDataModule):
     @property
     def label_relpath(self) -> Path:
         return Path("label")
-
-    @property
-    def train_metrics(self):
-        return self.metrics
-
-    @property
-    def val_metrics(self):
-        return self.metrics
-
-    @property
-    def test_metrics(self):
-        return self.metrics
-
-    @property
-    def metrics(self):
-        raise NotImplementedError
-
-    @property
-    def loss(self):
-        raise NotImplementedError
 
     @property
     def out_channels(self):
