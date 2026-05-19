@@ -6,6 +6,7 @@ from deeprock.utils.data import NumpyFolderReader
 
 
 class SuperResolutionDataModule(DeepRockDataModule):
+    task = "super_resolution"
     AVAILABLE_DATASETS = {
         "seismic_super_resolution": {
             "partition": "partition_method_random",

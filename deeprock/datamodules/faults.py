@@ -5,6 +5,7 @@ from deeprock.utils.data import NumpyPatchReader
 
 
 class FaultsDataModule(DeepRockDataModule):
+    task = "faults"
     AVAILABLE_DATASETS = {
         "thebe": {
             "partition": "partition_method_predefined",

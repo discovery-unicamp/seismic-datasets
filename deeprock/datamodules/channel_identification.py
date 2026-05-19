@@ -11,6 +11,7 @@ def to_binary_mask(mask: np.ndarray) -> np.ndarray:
 
 
 class ChannelIdentificationDataModule(DeepRockDataModule):
+    task = "channel_identification"
     AVAILABLE_DATASETS = {
         "cigChannel": {
             "partition": "partition_method_random",
@@ -36,6 +37,7 @@ class ChannelIdentificationDataModule(DeepRockDataModule):
 
 
 class BinaryChannelIdentificationDataModule(DeepRockDataModule):
+    task = "channel_identification"
     AVAILABLE_DATASETS = {
         "cigChannel": {
             "partition": "partition_method_random",

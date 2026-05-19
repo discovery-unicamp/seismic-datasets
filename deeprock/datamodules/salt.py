@@ -11,6 +11,7 @@ def to_binary_mask(mask: np.ndarray) -> np.ndarray:
 
 
 class SaltDataModule(DeepRockDataModule):
+    task = "salt"
     AVAILABLE_DATASETS = {
         "tgs": {
             "partition": "partition_method_random",

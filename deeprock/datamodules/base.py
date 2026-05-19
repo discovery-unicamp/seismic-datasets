@@ -22,7 +22,7 @@ class DeepRockDataset(SimpleDataset):
         seed: int = 42,
         data_transforms: Any = None,
         label_transforms: Any = None,
-        is_regression_task: bool = False,
+        task_type: str = Literal["regression", "binary", "multiclass"],
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -39,6 +39,7 @@ class DeepRockDataset(SimpleDataset):
         self.channels = channels
         self.data_transforms = data_transforms
         self.label_transforms = label_transforms
+        self.task_type = task_type
 
     def set_epoch(self, idx: int):
         self.current_epoch = idx
@@ -169,7 +170,11 @@ class DeepRockDataset(SimpleDataset):
             self.model_resolution is not None or self.target_size is not None
         ):  # Pad input to match model resolution (input%model_resolution = 0)
             padded_item_0, pad = self._pad(items[0])  # or to match target_size
-            padded_item_1, pad_label = self._pad(items[1], value=-1)
+            padded_item_1, pad_label = (
+                self._pad(items[1], value=-1)
+                if self.task_type != "regression" else
+                self._pad(items[1])
+            ) 
             meta["pad"] = pad
             meta["pad_label"] = pad_label
             items = (padded_item_0, padded_item_1)
@@ -201,7 +206,6 @@ class DeepRockDataModule(L.LightningDataModule):
     AVAILABLE_DATASETS = None
     norm_label = False
     task = None
-    task_type = None
 
     def __init__(
         self,
@@ -214,6 +218,7 @@ class DeepRockDataModule(L.LightningDataModule):
         partition: Optional[str] = None,
         batch_size: int = 8,
         seed: int = 42,
+        task_type: str = Literal["regression", "binary", "multiclass"],
     ):
         super().__init__()
         self.root_dir = Path(root_dir)
@@ -225,6 +230,7 @@ class DeepRockDataModule(L.LightningDataModule):
         self.partition = partition
         self.seed = seed
         self.batch_size = batch_size
+        self.task_type = task_type
 
     def setup(self, stage: str = None):
         self.train_dataset = self.get_dataset("train")
@@ -301,6 +307,7 @@ class DeepRockDataModule(L.LightningDataModule):
             readers=readers,
             data_transforms=dataset_config["data_transforms"],
             label_transforms=dataset_config["label_transforms"],
+            task_type=self.task_type,
         )
 
     @classmethod

@@ -10,6 +10,7 @@ from deeprock.utils.data import NumpyFolderReader
 
 
 class SeismicAttributeDataModule(DeepRockDataModule):
+    task = "seismic_attribute_calculation"
     AVAILABLE_DATASETS = {
         "F3": {
             "partition": "partition_method_test_predefined_val_last",
