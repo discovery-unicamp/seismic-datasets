@@ -35,6 +35,7 @@ class DeepRockTask:
     task_type = None
 
     def __init__(self, **datamodule_kwargs):
+        
         self.datamodule = None
         datamodule_kwargs["root_dir"] = datamodule_kwargs.pop("data_dir")
 
@@ -144,8 +145,8 @@ class BinaryTask(DeepRockTask):
         for th in thresholds:
             f1[float(th)] = val_trainer.callback_metrics[f"val/f1-{th:.2f}"]
             iou[float(th)] = val_trainer.callback_metrics[f"val/iou-{th:.2f}"]
-        f1_best_thr = max(f1, key=f1.get)
-        iou_best_thr = max(iou, key=iou.get)
+        f1_best_thr = max(f1, key=f1.get) # type: ignore
+        iou_best_thr = max(iou, key=iou.get) # type: ignore
 
         with open(os.path.join(str(logs_dir), run_name, "th_search.json"), "w") as f:
             json.dump(
@@ -173,7 +174,7 @@ class RegressionTask(DeepRockTask):
 
     @property
     def loss(self):
-        raise loss.MSEWithSqueeze()
+        return loss.MSEWithSqueeze()
 
     @property
     def metrics(self):
@@ -210,11 +211,12 @@ class SegmentationTask(DeepRockTask):
     def metrics(self):
         if self.datamodule is None:
             raise RuntimeError("'setup' method needs to be called first")
+
         mious = {
             f"miou-{average}": JaccardIndex(
                 num_classes=self.datamodule.out_channels,
                 task="multiclass",
-                average=average,
+                average=average, # type: ignore
                 ignore_index=-1,
             )
             for average in ["macro", "micro", "weighted"]
@@ -224,7 +226,7 @@ class SegmentationTask(DeepRockTask):
             f"f1-{average}": F1Score(
                 num_classes=self.datamodule.out_channels,
                 task="multiclass",
-                average=average,
+                average=average, # type: ignore
                 ignore_index=-1,
             )
             for average in ["macro", "micro", "weighted"]
