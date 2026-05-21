@@ -36,28 +36,10 @@ class SeismicAttributeDataModule(DeepRockDataModule):
 
     def __init__(
         self,
-        root_dir: Path,
-        dataset: str,
         attribute: str,
-        patch_size: Optional[Tuple[int, int]] = None,
-        model_resolution: Optional[int] = None,
-        norm: Optional[Literal["znorm", "clipnorm"]] = None,
-        channels: Optional[int] = 3,
-        partition: Optional[str] = None,
-        batch_size: int = 8,
-        seed: int = 42,
+        **datamodule_kwargs
     ):
-        super().__init__(
-            root_dir,
-            dataset,
-            patch_size,
-            model_resolution,
-            norm,
-            channels,
-            partition,
-            batch_size,
-            seed,
-        )
+        super().__init__(**datamodule_kwargs)
         self.attribute = attribute
 
     @property

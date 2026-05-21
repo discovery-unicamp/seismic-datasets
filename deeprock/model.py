@@ -258,19 +258,9 @@ class DeepRockModel(L.LightningModule):
                 weights[sl] += 1
 
             y_hat = y_hat_full / weights
-        else:
-            if self.task_type == "regression":  # check if it is needed
-                y_hat = (
-                    self._remove_padding(y_hat, metadata["pad"])
-                    if "pad" in metadata
-                    else y_hat
-                )
-                y = (
-                    self._remove_padding(y, metadata["pad_label"])
-                    if "pad_label" in metadata
-                    else y
-                )
 
+        if self.task_type == "regression":  # check if it is needed
+            y = y.unsqueeze(1) if y.ndim == 3 else y
         loss = self._loss_func(y_hat, y)
 
         self.log(
