@@ -92,8 +92,8 @@ class DeepRockTask:
 class BinaryTask(DeepRockTask):
     task_type = "binary"
 
-    def __init__(self, **datamodule_kwargs):
-        super().__init__(**datamodule_kwargs)
+    def __init__(self, datamodule_cls, **datamodule_kwargs):
+        super().__init__(datamodule_cls, **datamodule_kwargs)
         self.threshold = 0.5
 
     @property

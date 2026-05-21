@@ -259,7 +259,7 @@ class DeepRockModel(L.LightningModule):
 
             y_hat = y_hat_full / weights
 
-        if self.task_type == "regression":  # check if it is needed
+        if self.task_type in ["regression", "binary"]:  # check if it is needed
             y = y.unsqueeze(1) if y.ndim == 3 else y
         loss = self._loss_func(y_hat, y)
 
