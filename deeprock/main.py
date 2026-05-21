@@ -107,7 +107,7 @@ def benchmark(
             f"Invalid task: {task}! Task must be one of the following: {', '.join(TASKS)}"
         )
 
-    task = selected_task[0](
+    deeprock_task = selected_task[0](
         data_dir=data_dir,
         norm=norm,
         model_resolution=model_resolution,
@@ -116,16 +116,16 @@ def benchmark(
         **selected_task[1],
     )
 
-    task.setup()
+    deeprock_task.setup()
 
     meta_data = (
-        torch.from_numpy(task.datamodule.train_dataset[0][0]).unsqueeze(0).to("meta")
+        torch.from_numpy(deeprock_task.datamodule.train_dataset[0][0]).unsqueeze(0).to("meta")
     )
     meta_backbone = copy.deepcopy(backbone).to("meta")
     meta_output = (
         meta_backbone(meta_data)
         if backbone_adapter is None
-        else backbone_adapter(meta_backbone, meta_data, task.task_type)
+        else backbone_adapter(meta_backbone, meta_data, deeprock_task.task_type)
     )
     if isinstance(prediction_head, nn.Module):
         meta_ph = copy.deepcopy(prediction_head).to("meta")
@@ -137,7 +137,7 @@ def benchmark(
         embed_dim = meta_output.shape[1]
         prediction_head = PREDICTION_HEADS[prediction_head](
             embed_dim=embed_dim,
-            out_channels=task.out_channels,
+            out_channels=deeprock_task.out_channels,
             model_resolution=None if enforce_interpolation else model_resolution,
         )
 
@@ -157,12 +157,12 @@ def benchmark(
         backbone=backbone,
         prediction_head=prediction_head,
         adapter=backbone_adapter,
-        loss_fn=task.loss,
-        task_type=task.task_type,
+        loss_fn=deeprock_task.loss,
+        task_type=deeprock_task.task_type,
         learning_rate=learning_rate,
-        train_metrics=task.train_metrics,
-        val_metrics=task.val_metrics,
-        test_metrics=task.test_metrics,
+        train_metrics=deeprock_task.train_metrics,
+        val_metrics=deeprock_task.val_metrics,
+        test_metrics=deeprock_task.test_metrics,
         optimizer=optimizer,
     )
 
@@ -181,10 +181,10 @@ def benchmark(
     )
 
     # Train + Val
-    trainer.fit(model, task.datamodule)
+    trainer.fit(model, deeprock_task.datamodule)
 
     # Test Last Checkpoint
-    task.eval(
+    deeprock_task.eval(
         model=model,
         ckpt_path=checkpoint_last.last_model_path,
         logs_dir=logs_dir,
@@ -192,7 +192,7 @@ def benchmark(
         device=device,
     )
     # Test Best Val Loss
-    task.eval(
+    deeprock_task.eval(
         model=model,
         ckpt_path=checkpoint_val.best_model_path,
         logs_dir=logs_dir,
@@ -200,7 +200,7 @@ def benchmark(
         device=device,
     )
     # Test Best Train Loss
-    task.eval(
+    deeprock_task.eval(
         model=model,
         ckpt_path=checkpoint_train.best_model_path,
         logs_dir=logs_dir,

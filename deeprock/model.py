@@ -192,8 +192,6 @@ class DeepRockModel(L.LightningModule):
         for metric in self.metrics[step_name].values():
             metric.reset()
 
-        self.cache[f"{step_name}"]
-
         if step_name == "test":
             for metric_name, metric_value in epoch_metrics.items():
                 self.log(
@@ -307,15 +305,6 @@ class DeepRockModel(L.LightningModule):
 
     def test_step(self, batch: torch.Tensor, batch_idx: int):
         return self._single_step(batch, batch_idx, step_name="test")
-
-    def on_train_epoch_start(self):
-        self._epoch_metrics("train")
-
-    def on_validation_epoch_start(self):
-        self._epoch_metrics("val")
-
-    def on_test_epoch_start(self):
-        self._epoch_metrics("test")
 
     def on_train_epoch_end(self):
         self._epoch_metrics("train")

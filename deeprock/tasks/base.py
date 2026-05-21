@@ -38,12 +38,13 @@ class DeepRockTask:
         
         self.datamodule = None
         datamodule_kwargs["root_dir"] = datamodule_kwargs.pop("data_dir")
+        self.datamodule_kwargs = datamodule_kwargs
 
     def setup(self):
         if self.datamodule_cls is None:
             raise NotImplementedError
         self.datamodule = self.datamodule_cls(
-            self.datamodule_kwargs, task_type=self.task_type
+            **self.datamodule_kwargs, task_type=self.task_type
         )
         self.datamodule.setup()
 
@@ -66,6 +67,12 @@ class DeepRockTask:
     @property
     def loss(self):
         raise NotImplementedError
+    
+    @property
+    def out_channels(self):
+        if self.datamodule is not None:
+            return self.datamodule.out_channels
+        return None
 
     def plot(self):
         raise NotImplementedError

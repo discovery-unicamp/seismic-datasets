@@ -5,6 +5,7 @@ from deeprock.utils.data import NumpyFolderReader
 
 
 class FaciesDataModule(DeepRockDataModule):
+    task = "facies"
     AVAILABLE_DATASETS = {
         "aicrowd_seamai": {
             "partition": "partition_method_test_first",
