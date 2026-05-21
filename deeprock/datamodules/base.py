@@ -172,9 +172,9 @@ class DeepRockDataset(SimpleDataset):
             padded_item_0, pad = self._pad(items[0])  # or to match target_size
             padded_item_1, pad_label = (
                 self._pad(items[1], value=-1)
-                if self.task_type != "regression" else
-                self._pad(items[1])
-            ) 
+                if self.task_type != "regression"
+                else self._pad(items[1])
+            )
             meta["pad"] = pad
             meta["pad_label"] = pad_label
             items = (padded_item_0, padded_item_1)

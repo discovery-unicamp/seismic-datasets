@@ -41,7 +41,9 @@ class DeepRockTask:
     def setup(self):
         if self.datamodule_cls is None:
             raise NotImplementedError
-        self.datamodule = self.datamodule_cls(self.datamodule_kwargs, task_type=self.task_type)
+        self.datamodule = self.datamodule_cls(
+            self.datamodule_kwargs, task_type=self.task_type
+        )
         self.datamodule.setup()
 
     @property
