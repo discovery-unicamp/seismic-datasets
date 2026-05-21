@@ -231,6 +231,10 @@ class DeepRockDataModule(L.LightningDataModule):
         self.seed = seed
         self.batch_size = batch_size
         self.task_type = task_type
+        self.train_dataset = None
+        self.test_dataset = None
+        self.val_dataset = None
+
 
     def setup(self, stage: str = None):
         self.train_dataset = self.get_dataset("train")

@@ -4,5 +4,4 @@ from deeprock.datamodules.faults import FaultsDataModule
 
 class FaultsTask(SegmentationTask):
     def __init__(self, **datamodule_kwargs):
-        super().__init__(**datamodule_kwargs)
-        self.datamodule_cls = FaultsDataModule
+        super().__init__(FaultsDataModule, **datamodule_kwargs)

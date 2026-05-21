@@ -34,15 +34,13 @@ from deeprock import loss
 class DeepRockTask:
     task_type = None
 
-    def __init__(self, **datamodule_kwargs):
-        
+    def __init__(self, datamodule_cls, **datamodule_kwargs):
         self.datamodule = None
+        self.datamodule_cls = datamodule_cls
         datamodule_kwargs["root_dir"] = datamodule_kwargs.pop("data_dir")
         self.datamodule_kwargs = datamodule_kwargs
 
     def setup(self):
-        if self.datamodule_cls is None:
-            raise NotImplementedError
         self.datamodule = self.datamodule_cls(
             **self.datamodule_kwargs, task_type=self.task_type
         )
@@ -88,7 +86,6 @@ class DeepRockTask:
     ):
         logger = CSVLogger(save_dir=logs_dir, version=run_name)
         test_trainer = L.Trainer(accelerator=device, logger=logger)
-
         test_trainer.test(model, datamodule=self.datamodule, ckpt_path=ckpt_path)
 
 

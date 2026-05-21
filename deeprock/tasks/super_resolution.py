@@ -5,8 +5,7 @@ from deeprock import loss
 
 class SuperResolutionTask(RegressionTask):
     def __init__(self, **datamodule_kwargs):
-        super().__init__(**datamodule_kwargs)
-        self.datamodule_cls = SuperResolutionDataModule
+        super().__init__(SuperResolutionDataModule, **datamodule_kwargs)
 
     @property
     def loss(self):

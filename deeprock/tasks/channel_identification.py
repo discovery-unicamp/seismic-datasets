@@ -7,11 +7,9 @@ from deeprock.datamodules.channel_identification import (
 
 class BinaryChannelIdentificationTask(BinaryTask):
     def __init__(self, **datamodule_kwargs):
-        super().__init__(**datamodule_kwargs)
-        self.datamodule_cls = BinaryChannelIdentificationDataModule
+        super().__init__(BinaryChannelIdentificationDataModule, **datamodule_kwargs)
 
 
 class ChannelIdentificationTask(SegmentationTask):
     def __init__(self, **datamodule_kwargs):
-        super().__init__(**datamodule_kwargs)
-        self.datamodule_cls = ChannelIdentificationDataModule
+        super().__init__(ChannelIdentificationDataModule, **datamodule_kwargs)
