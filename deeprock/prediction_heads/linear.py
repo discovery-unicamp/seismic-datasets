@@ -4,10 +4,11 @@ from torch import nn
 
 # TODO move to Minerva
 class LinearSegmentationHead(nn.Module):
-    def __init__(self, embed_dim, out_channels, model_resolution=None):
+    def __init__(self, embed_dim, out_channels, output_shape=None, model_resolution=None):
         super().__init__()
         self.model_resolution = model_resolution
         self.out_channels = out_channels
+        self.output_shape = output_shape
         self.embed_dim = embed_dim
 
         model_resolution = 1 if model_resolution is None else model_resolution
@@ -18,7 +19,7 @@ class LinearSegmentationHead(nn.Module):
     def forward(self, x, dims):
         # [B, N, H_p, W_p]
         x = self.linear_head(x)
-        H, W = dims[-2:]
+        H, W = dims[-2:] if self.output_shape is None else self.output_shape
 
         if self.model_resolution is None:
             # [B, C, H_p, W_p]

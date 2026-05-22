@@ -2,7 +2,7 @@ from pathlib import Path
 import json
 import os
 
-import torch
+import numpy as np
 from torchmetrics import (
     # multiclass
     JaccardIndex,
@@ -72,6 +72,13 @@ class DeepRockTask:
             return self.datamodule.out_channels
         return None
 
+    @property
+    def output_shape(self):
+        if self.datamodule is not None:
+            return self.datamodule.output_shape
+        return None
+    
+
     def plot(self):
         raise NotImplementedError
 
@@ -107,7 +114,6 @@ class BinaryTask(DeepRockTask):
     @property
     def metrics(self):
         kwargs = {"threshold": self.threshold, "ignore_index": -1}
-        print(kwargs)
         metrics = {
             "pixel_accuracy": BinaryAccuracy(**kwargs),
             "precision": BinaryPrecision(**kwargs),
@@ -135,7 +141,7 @@ class BinaryTask(DeepRockTask):
     ):
         # best threshold on validation set
         val_trainer = L.Trainer(accelerator=device)
-        thresholds = torch.linspace(0.05, 0.95, 19)
+        thresholds = np.round(np.linspace(0.05, 0.95, 19), decimals=3)
         metrics = {}
         for th in thresholds:
             metrics[f"f1-{th:.2f}"] = BinaryF1Score(threshold=th, ignore_index=-1)
@@ -147,14 +153,16 @@ class BinaryTask(DeepRockTask):
         f1 = {}
         iou = {}
         for th in thresholds:
-            f1[float(th)] = val_trainer.callback_metrics[f"val/f1-{th:.2f}"]
-            iou[float(th)] = val_trainer.callback_metrics[f"val/iou-{th:.2f}"]
+            f1[th] = float(val_trainer.callback_metrics[f"val_f1-{th:.2f}"].item())
+            iou[th] = float(val_trainer.callback_metrics[f"val_iou-{th:.2f}"].item())
         f1_best_thr = max(f1, key=f1.get) # type: ignore
         iou_best_thr = max(iou, key=iou.get) # type: ignore
 
-        with open(os.path.join(str(logs_dir), run_name, "th_search.json"), "w") as f:
+        os.makedirs(os.path.join(str(logs_dir), "lightning_logs", run_name), exist_ok=True)
+        with open(os.path.join(str(logs_dir), "lightning_logs", run_name, "th_search.json"), "w") as f:
             json.dump(
                 {
+                    "search_space": list(thresholds),
                     "f1": {
                         "best": f1_best_thr,
                         "search": f1,

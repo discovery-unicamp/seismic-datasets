@@ -138,6 +138,7 @@ def benchmark(
         prediction_head = PREDICTION_HEADS[prediction_head](
             embed_dim=embed_dim,
             out_channels=deeprock_task.out_channels,
+            output_shape=deeprock_task.output_shape,
             model_resolution=None if enforce_interpolation else model_resolution,
         )
 

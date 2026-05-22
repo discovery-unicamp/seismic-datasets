@@ -27,5 +27,6 @@ class SuperResolutionDataModule(DeepRockDataModule):
             "data_transforms": TransformPipeline([CastTo("float32")]),
             "label_transforms": TransformPipeline([CastTo("float32")]),
             "out_channels": 1,
+            "output_shape": (256, 256),
         }
     }

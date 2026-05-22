@@ -337,6 +337,11 @@ class DeepRockDataModule(L.LightningDataModule):
         dataset_config = self.AVAILABLE_DATASETS[self.dataset]
         return dataset_config["out_channels"]
 
+    @property
+    def output_shape(self):
+        dataset_config = self.AVAILABLE_DATASETS[self.dataset]
+        return dataset_config.get("output_shape")
+
 
 def collate_fn(samples_list):
     data = []
