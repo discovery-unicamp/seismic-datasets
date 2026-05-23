@@ -92,8 +92,8 @@ class DeepRockDataset(SimpleDataset):
         if self.norm == "znorm":
             return znorm
         clipped = np.clip(znorm, -10, 10)
-        ma = np.max(clipped, axis=(-2, -1))
-        mi = np.min(clipped, axis=(-2, -1))
+        ma = np.max(clipped, axis=(-2, -1), keepdims=True)
+        mi = np.min(clipped, axis=(-2, -1), keepdims=True)
 
         x = (clipped - mi) / ((ma - mi) + eps)
         return x

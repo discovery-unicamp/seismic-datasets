@@ -34,7 +34,7 @@ TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
         {"dataset": "cigChannel", "batch_size": 1024, "eval_batch_size": 256},
     ),
     "facies:aicrowd_seamai": (FaciesTask, {"dataset": "aicrowd_seamai"}),
-    "faults:thebe": (FaultsTask, {"dataset": "thebe"}),
+    "faults:thebe": (FaultsTask, {"dataset": "thebe", "batch_size": 1024}),
     "salt:tgs": (SaltTask, {"dataset": "tgs"}),
     "seismic_attribute_computation:F3:envelope": (
         SeismicAttributeTask,

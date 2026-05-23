@@ -16,7 +16,7 @@ class DeepRockModel(L.LightningModule):
         backbone: torch.nn.Module,
         prediction_head: torch.nn.Module,
         loss_fn: torch.nn.Module,
-        task_type: Literal["classification", "regression", "segmentation"],
+        task_type: Literal["binary", "regression", "segmentation"],
         adapter: Optional[
             Callable[[torch.nn.Module, torch.Tensor, str], torch.Tensor]
         ] = None,
@@ -209,6 +209,13 @@ class DeepRockModel(L.LightningModule):
         for i, p in enumerate(pad):
             sl[i - 2] = slice(p[0], p[1])
         return data[tuple(sl)]
+    
+    def _activation_function(self, data: torch.Tensor):
+        if self.task_type == "binary":
+            return torch.sigmoid(data)
+        elif self.task_type == "multiclass":
+            return torch.softmax(data, dim=1)
+        return data
 
     def _single_step(
         self, batch: torch.Tensor, batch_idx: int, step_name: str
@@ -241,23 +248,25 @@ class DeepRockModel(L.LightningModule):
 
         if "points" in metadata:  # Patch Inference
             y_hat = (
-                self._remove_padding(y_hat, metadata["pad"])
+                self._remove_padding(y_hat, metadata["pad"][0])
                 if "pad" in metadata
                 else y_hat
             )
             y = (
-                self._remove_padding(y, metadata["pad_label"])
+                self._remove_padding(y, metadata["pad_label"][0])
                 if "pad_label" in metadata
                 else y
             )
-            y_hat_full = torch.zeros_like(y, dtype=y_hat.dtype)
-            weights = torch.zeros_like(y, dtype=y_hat.dtype)
-            for points, part in zip(metadata["points"], y_hat):
-                sl = (slice(p, p + s) for p, s in zip(points, part.shape))
-                y_hat_full[sl] += torch.softmax(part)
+            y_hat_full = torch.zeros(y_hat.shape[1], *y.shape[-2:], dtype=y_hat.dtype, device=y_hat.device)
+            weights = torch.zeros_like(y_hat_full)
+            y_hat = self._activation_function(y_hat)
+            for points, part in zip(metadata["points"][0], y_hat):
+                sl = tuple([slice(p, p + s) for p, s in zip([0, *points], part.shape)])
+                y_hat_full[sl] += part
                 weights[sl] += 1
 
             y_hat = y_hat_full / weights
+            y_hat = y_hat.unsqueeze(0) if y_hat.ndim == 3 else y_hat # unsqueeze batch_dim
 
         if self.task_type in ["regression", "binary"]:  # check if it is needed
             y = y.unsqueeze(1) if y.ndim == 3 else y

@@ -1,7 +1,7 @@
-from deeprock.tasks.base import SegmentationTask
+from deeprock.tasks.base import BinaryTask
 from deeprock.datamodules.faults import FaultsDataModule
 
 
-class FaultsTask(SegmentationTask):
+class FaultsTask(BinaryTask):
     def __init__(self, **datamodule_kwargs):
         super().__init__(FaultsDataModule, **datamodule_kwargs)
