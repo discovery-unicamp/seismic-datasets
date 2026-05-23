@@ -30,7 +30,7 @@ class ChannelIdentificationDataModule(DeepRockDataModule):
                 ),
             },
             "data_transforms": TransformPipeline([CastTo("float32")]),
-            "label_transforms": TransformPipeline([CastTo("float32")]),
+            "label_transforms": TransformPipeline([CastTo("int64")]),
             "out_channels": 1,
         }
     }
@@ -56,7 +56,7 @@ class BinaryChannelIdentificationDataModule(DeepRockDataModule):
                 ),
             },
             "data_transforms": TransformPipeline([CastTo("float32")]),
-            "label_transforms": TransformPipeline([to_binary_mask, CastTo("float32")]),
+            "label_transforms": TransformPipeline([to_binary_mask, CastTo("int64")]),
             "out_channels": 1,
         }
     }

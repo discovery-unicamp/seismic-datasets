@@ -217,6 +217,7 @@ class DeepRockDataModule(L.LightningDataModule):
         channels: int = 3,
         partition: Optional[str] = None,
         batch_size: int = 8,
+        eval_batch_size: int = 1,
         seed: int = 42,
         task_type: str = Literal["regression", "binary", "multiclass"],
     ):
@@ -230,6 +231,7 @@ class DeepRockDataModule(L.LightningDataModule):
         self.partition = partition
         self.seed = seed
         self.batch_size = batch_size
+        self.eval_batch_size = eval_batch_size
         self.task_type = task_type
         self.train_dataset = None
         self.test_dataset = None
@@ -264,7 +266,7 @@ class DeepRockDataModule(L.LightningDataModule):
     def test_dataloader(self):
         return DataLoader(
             self.test_dataset,
-            batch_size=1,
+            batch_size=self.eval_batch_size,
             num_workers=torch.get_num_threads(),
             collate_fn=collate_fn,
             drop_last=False,
