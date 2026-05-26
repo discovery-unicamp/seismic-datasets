@@ -1,6 +1,7 @@
 from pathlib import Path
-from typing import Literal, Optional, Tuple, Any
+from typing import Literal, Optional, Tuple, Any, List
 from collections import defaultdict
+from itertools import cycle
 import torch
 
 import numpy as np
@@ -18,6 +19,7 @@ class DeepRockDataset(SimpleDataset):
         model_resolution: Optional[int] = None,
         target_size: Optional[Tuple[int, int]] = None,
         norm: Optional[Literal["znorm", "clipnorm"]] = None,
+        domain_norm: List[Tuple[int, int]] = None,
         channels: int = 3,
         seed: int = 42,
         data_transforms: Any = None,
@@ -35,6 +37,7 @@ class DeepRockDataset(SimpleDataset):
         self.model_resolution = model_resolution
         self.target_size = target_size
         self.norm = norm
+        self.domain_norm = domain_norm
         self.norm_label = False
         self.channels = channels
         self.data_transforms = data_transforms
@@ -89,7 +92,7 @@ class DeepRockDataset(SimpleDataset):
         mean = data.mean(axis=(-2, -1), keepdims=True)
         std = data.std(axis=(-2, -1), keepdims=True) + eps
         znorm = (data - mean) / std
-        if self.norm == "znorm":
+        if self.norm == "znorm" or self.domain_norm is not None:
             return znorm
         clipped = np.clip(znorm, -10, 10)
         ma = np.max(clipped, axis=(-2, -1), keepdims=True)
@@ -97,6 +100,14 @@ class DeepRockDataset(SimpleDataset):
 
         x = (clipped - mi) / ((ma - mi) + eps)
         return x
+
+    def _domain_norm(self, data: np.ndarray) -> np.ndarray:
+        for i, (channel, channel_norm) in enumerate(zip(data, cycle(self.domain_norm))):
+            data[i] = channel * channel_norm[1] + channel_norm[0]
+        if self.norm == "clipnorm":
+            data = np.clip(data, 0, 1)
+        return data
+
 
     def _pad(
         self, data: np.ndarray, value: Optional[float] = None
@@ -186,6 +197,12 @@ class DeepRockDataset(SimpleDataset):
                 ),
                 items[1],
             )
+        if self.domain_norm is not None:
+            items = (
+                self._domain_norm(items[0]),
+                items[1]
+            )
+
 
         return (
             (
@@ -214,6 +231,7 @@ class DeepRockDataModule(L.LightningDataModule):
         crop_size: Optional[Tuple[int, int]] = None,
         model_resolution: Optional[int] = None,
         norm: Optional[Literal["znorm", "clipnorm"]] = None,
+        domain_norm: List[Tuple[int, int]] = None,
         channels: int = 3,
         partition: Optional[str] = None,
         batch_size: int = 8,
@@ -227,6 +245,7 @@ class DeepRockDataModule(L.LightningDataModule):
         self.crop_size = crop_size
         self.model_resolution = model_resolution
         self.norm = norm
+        self.domain_norm = domain_norm
         self.channels = channels
         self.partition = partition
         self.seed = seed
@@ -308,6 +327,7 @@ class DeepRockDataModule(L.LightningDataModule):
             model_resolution=self.model_resolution,
             target_size=dataset_config.get("target_size"),
             norm=self.norm,
+            domain_norm=self.domain_norm,
             channels=self.channels,
             seed=self.seed,
             readers=readers,

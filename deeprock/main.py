@@ -93,6 +93,7 @@ def benchmark(
     freeze_backbone: bool = False,
     optimizer: type = torch.optim.Adam,
     norm: Optional[Literal["znorm", "clipnorm"]] = None,
+    domain_norm: Optional[List[Tuple[int, int]]] = None,
     model_resolution: Optional[int] = None,
     crop_size: Optional[Tuple[int, int]] = None,
     channels: int = 3,
@@ -110,6 +111,7 @@ def benchmark(
     deeprock_task = selected_task[0](
         data_dir=data_dir,
         norm=norm,
+        domain_norm=domain_norm,
         model_resolution=model_resolution,
         crop_size=crop_size,
         channels=channels,
