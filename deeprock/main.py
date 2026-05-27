@@ -63,6 +63,7 @@ def checkpointing_callbacks(ckpt_path: Path):
         mode="min",
         save_top_k=1,
         save_last=False,
+        save_weights_only=True,  # Only save weights to reduce storage space
     )
     checkpoint_train = ModelCheckpoint(
         dirpath=ckpt_path,
@@ -71,14 +72,32 @@ def checkpointing_callbacks(ckpt_path: Path):
         mode="min",
         save_top_k=1,
         save_last=False,
+        save_weights_only=True,  # Only save weights to reduce storage space
     )
     checkpoint_last = ModelCheckpoint(
         dirpath=ckpt_path,
         save_last=True,
         save_top_k=0,
         monitor=None,
+        save_weights_only=False,  # Save full checkpoint for the last one to allow resuming training if needed
     )
     return checkpoint_val, checkpoint_train, checkpoint_last
+
+
+def locate_checkpoints(ckpt_dir: Path):
+    best_val_ckpt = None
+    best_train_ckpt = None
+    last_ckpt = None
+
+    for ckpt in ckpt_dir.glob("*.ckpt"):
+        if "best-val" in ckpt.name:
+            best_val_ckpt = ckpt
+        elif "best-train" in ckpt.name:
+            best_train_ckpt = ckpt
+        elif "last" in ckpt.name:
+            last_ckpt = ckpt
+
+    return best_val_ckpt, best_train_ckpt, last_ckpt
 
 
 def benchmark(
@@ -99,9 +118,9 @@ def benchmark(
     channels: int = 3,
     enforce_interpolation: bool = True,
     device: Literal["cpu", "gpu"] = "gpu",
+    stages: Literal["train", "evaluate", "train+evaluate"] = "train+evaluate",
 ):
     """ """
-
     selected_task = TASKS.get(task)
     if selected_task is None:
         raise ValueError(
@@ -174,41 +193,45 @@ def benchmark(
     logs_dir = Path(logs_dir) / os.path.join(*task.lower().split(":"))
     ckpt_dir = logs_dir / "checkpoints"
     CSVlogger = CSVLogger(save_dir=logs_dir, version="train")
-    checkpoint_val, checkpoint_train, checkpoint_last = checkpointing_callbacks(
-        ckpt_dir
+    checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb = (
+        checkpointing_callbacks(ckpt_dir)
     )
 
     trainer = L.Trainer(
         max_epochs=epochs,
         logger=CSVlogger,
-        callbacks=[checkpoint_val, checkpoint_train, checkpoint_last],
+        callbacks=[checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb],
         accelerator=device,
     )
 
-    # Train + Val
-    trainer.fit(model, deeprock_task.datamodule)
+    if stages in ["train", "train+evaluate"]:
+        # Train + Val
+        trainer.fit(model, deeprock_task.datamodule)
 
-    # Test Last Checkpoint
-    deeprock_task.eval(
-        model=model,
-        ckpt_path=checkpoint_last.last_model_path,
-        logs_dir=logs_dir,
-        run_name="last",
-        device=device,
-    )
-    # Test Best Val Loss
-    deeprock_task.eval(
-        model=model,
-        ckpt_path=checkpoint_val.best_model_path,
-        logs_dir=logs_dir,
-        run_name="best_val",
-        device=device,
-    )
-    # Test Best Train Loss
-    deeprock_task.eval(
-        model=model,
-        ckpt_path=checkpoint_train.best_model_path,
-        logs_dir=logs_dir,
-        run_name="best_train",
-        device=device,
-    )
+    if stages in ["evaluate", "train+evaluate"]:
+        checkpoint_val, checkpoint_train, checkpoint_last = locate_checkpoints(ckpt_dir)
+
+        # Test Last Checkpoint
+        deeprock_task.eval(
+            model=model,
+            ckpt_path=checkpoint_last,
+            logs_dir=logs_dir,
+            run_name="last",
+            device=device,
+        )
+        # Test Best Val Loss
+        deeprock_task.eval(
+            model=model,
+            ckpt_path=checkpoint_val,
+            logs_dir=logs_dir,
+            run_name="best_val",
+            device=device,
+        )
+        # Test Best Train Loss
+        deeprock_task.eval(
+            model=model,
+            ckpt_path=checkpoint_train,
+            logs_dir=logs_dir,
+            run_name="best_train",
+            device=device,
+        )
