@@ -58,21 +58,23 @@ PREDICTION_HEADS: Dict[str, Callable[..., nn.Module]] = {
 def checkpointing_callbacks(ckpt_path: Path):
     checkpoint_val = ModelCheckpoint(
         dirpath=ckpt_path,
-        filename="best-val-{epoch:02d}-{val_loss:.4f}",
+        filename="best-val-{epoch:02d}-{step:02d}-{val_loss:.4f}",
         monitor="val_loss",
         mode="min",
         save_top_k=1,
         save_last=False,
         save_weights_only=True,  # Only save weights to reduce storage space
+        enable_version_counter=False,  # Disable version counter to always overwrite the best val checkpoint
     )
     checkpoint_train = ModelCheckpoint(
         dirpath=ckpt_path,
-        filename="best-train-{epoch:02d}-{train_loss:.4f}",
+        filename="best-train-{epoch:02d}-{step:02d}-{train_loss:.4f}",
         monitor="train_loss",
         mode="min",
         save_top_k=1,
         save_last=False,
         save_weights_only=True,  # Only save weights to reduce storage space
+        enable_version_counter=False,  # Disable version counter to always overwrite the best train checkpoint
     )
     checkpoint_last = ModelCheckpoint(
         dirpath=ckpt_path,
@@ -80,6 +82,7 @@ def checkpointing_callbacks(ckpt_path: Path):
         save_top_k=0,
         monitor=None,
         save_weights_only=False,  # Save full checkpoint for the last one to allow resuming training if needed
+        enable_version_counter=False,  # Disable version counter to always overwrite the last checkpoint
     )
     return checkpoint_val, checkpoint_train, checkpoint_last
 
@@ -122,13 +125,22 @@ def benchmark(
     precision: str = "32-true",
     execution_id: int = 0,
     stages: Literal["train", "evaluate", "train+evaluate"] = "train+evaluate",
+    batch_size: Optional[int] = None,
+    eval_batch_size: Optional[int] = None,
 ):
-    """ """
     selected_task = TASKS.get(task)
     if selected_task is None:
         raise ValueError(
             f"Invalid task: {task}! Task must be one of the following: {', '.join(TASKS)}"
         )
+
+    task_kwargs = selected_task[1]
+    # override batch size if provided as argument
+    if batch_size is not None:
+        task_kwargs["batch_size"] = batch_size
+    # override eval batch size if provided as argument
+    if eval_batch_size is not None:
+        task_kwargs["eval_batch_size"] = eval_batch_size
 
     deeprock_task = selected_task[0](
         data_dir=data_dir,
@@ -137,7 +149,7 @@ def benchmark(
         model_resolution=model_resolution,
         crop_size=crop_size,
         channels=channels,
-        **selected_task[1],
+        **task_kwargs,
     )
 
     deeprock_task.setup()
