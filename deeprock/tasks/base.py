@@ -1,6 +1,7 @@
 from pathlib import Path
 import json
 import os
+from typing import List, Union
 
 import numpy as np
 from torchmetrics import (
@@ -84,15 +85,18 @@ class DeepRockTask:
     def eval(
         self,
         model: DeepRockModel,
-        ckpt_path: Path,
         logs_dir: Path,
-        run_name: str,
-        device: str,
+        execution_id: int, 
+        ckpt_path: Path,
+        ckpt_name: str,
+        accelerator: str = "gpu",
+        devices: Union[str, int, List[int]] = 1,
+        precision: str = "32-true",
         **kwargs,
     ):
-        logger = CSVLogger(save_dir=logs_dir, version=run_name)
-        test_trainer = L.Trainer(accelerator=device, logger=logger)
-        test_trainer.test(model, datamodule=self.datamodule, ckpt_path=ckpt_path)
+        logger = CSVLogger(save_dir=logs_dir, name=str(execution_id), version=f"evaluate/{ckpt_name}")
+        test_trainer = L.Trainer(logger=logger, accelerator=accelerator, devices=devices, precision=precision)  # type: ignore
+        return test_trainer.test(model, datamodule=self.datamodule, ckpt_path=ckpt_path)
 
 
 class BinaryTask(DeepRockTask):
@@ -132,14 +136,17 @@ class BinaryTask(DeepRockTask):
     def eval(
         self,
         model: DeepRockModel,
-        ckpt_path: Path,
         logs_dir: Path,
-        run_name: str,
-        device: str,
+        execution_id: int, 
+        ckpt_path: Path,
+        ckpt_name: str,
+        accelerator: str = "gpu",
+        devices: Union[str, int, List[int]] = 1,
+        precision: str = "32-true",
         **kwargs,
     ):
         # best threshold on validation set
-        val_trainer = L.Trainer(accelerator=device)
+        val_trainer = L.Trainer(accelerator=accelerator, devices=devices, precision=precision)  # type: ignore
         thresholds = np.round(np.linspace(0.05, 0.95, 19), decimals=3)
         metrics = {}
         for th in thresholds:
@@ -182,7 +189,17 @@ class BinaryTask(DeepRockTask):
         self.threshold = iou_best_thr
         model.metrics["test"] = self.metrics
 
-        return super().eval(model, ckpt_path, logs_dir, run_name, device)
+        return super().eval(
+            model=model,
+            logs_dir=logs_dir,
+            execution_id=execution_id,
+            ckpt_path=ckpt_path,
+            ckpt_name=ckpt_name,
+            accelerator=accelerator,
+            devices=devices,
+            precision=precision,
+            **kwargs,
+        )
 
 
 class RegressionTask(DeepRockTask):
@@ -207,13 +224,26 @@ class RegressionTask(DeepRockTask):
     def eval(
         self,
         model: DeepRockModel,
-        ckpt_path: Path,
         logs_dir: Path,
-        run_name: str,
-        device: str,
+        execution_id: int, 
+        ckpt_path: Path,
+        ckpt_name: str,
+        accelerator: str = "gpu",
+        devices: Union[str, int, List[int]] = 1,
+        precision: str = "32-true",
         **kwargs,
     ):
-        return super().eval(model, ckpt_path, logs_dir, run_name, device)
+        return super().eval(
+            model=model,
+            logs_dir=logs_dir,
+            execution_id=execution_id,
+            ckpt_path=ckpt_path,
+            ckpt_name=ckpt_name,
+            accelerator=accelerator,
+            devices=devices,
+            precision=precision,
+            **kwargs,
+        )
 
 
 class SegmentationTask(DeepRockTask):

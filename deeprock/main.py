@@ -117,7 +117,10 @@ def benchmark(
     crop_size: Optional[Tuple[int, int]] = None,
     channels: int = 3,
     enforce_interpolation: bool = True,
-    device: Literal["cpu", "gpu"] = "gpu",
+    accelerator: Literal["cpu", "gpu"] = "gpu",
+    devices: Union[str, int, List[int]] = "auto",
+    precision: str = "32-true",
+    execution_id: int = 0,
     stages: Literal["train", "evaluate", "train+evaluate"] = "train+evaluate",
 ):
     """ """
@@ -139,8 +142,11 @@ def benchmark(
 
     deeprock_task.setup()
 
+    if deeprock_task.task_type is None:
+        raise ValueError("Task type must be defined in the task class!")
+
     meta_data = (
-        torch.from_numpy(deeprock_task.datamodule.train_dataset[0][0])
+        torch.from_numpy(deeprock_task.datamodule.train_dataset[0][0]) # type: ignore
         .unsqueeze(0)
         .to("meta")
     )
@@ -166,16 +172,16 @@ def benchmark(
         )
 
     if isinstance(learning_rate, float):
-        learning_rate = [learning_rate, learning_rate]
-    elif len(learning_rate) == 1:
-        learning_rate = [learning_rate[0], learning_rate[0]]
-    elif len(learning_rate) > 2:
+        learning_rate = [learning_rate, learning_rate] # type: ignore
+    elif len(learning_rate) == 1: # type: ignore
+        learning_rate = [learning_rate[0], learning_rate[0]] # type: ignore
+    elif len(learning_rate) > 2: # type: ignore
         raise ValueError(
             "At most 2 learning rate values can be provided! One for the backbone and the second one for the prediction_head"
         )
 
     if freeze_backbone:
-        learning_rate[0] = 0
+        learning_rate[0] = 0 # type: ignore
 
     model = DeepRockModel(
         backbone=backbone,
@@ -190,11 +196,18 @@ def benchmark(
         optimizer=optimizer,
     )
 
-    logs_dir = Path(logs_dir) / os.path.join(*task.lower().split(":"))
-    ckpt_dir = logs_dir / "checkpoints"
-    
+    logs_dir = (
+        Path(logs_dir) / os.path.join(*task.lower().split(":"))
+    )
+    ckpt_dir = logs_dir / str(execution_id) / "checkpoints"
+
+    # Set seed as same as the execution_id
+    L.seed_everything(execution_id, workers=True)
+
     if stages in ["train", "train+evaluate"]:
-        CSVlogger = CSVLogger(save_dir=logs_dir, version="train")
+        CSVlogger = CSVLogger(
+            save_dir=logs_dir, name=str(execution_id), version="train"
+        )
         checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb = (
             checkpointing_callbacks(ckpt_dir)
         )
@@ -203,36 +216,50 @@ def benchmark(
             max_epochs=epochs,
             logger=CSVlogger,
             callbacks=[checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb],
-            accelerator=device,
+            accelerator=accelerator,
+            devices=devices,
+            precision=precision, # type: ignore
         )
 
-            # Train + Val
+        # Train + Val
         trainer.fit(model, deeprock_task.datamodule)
 
     if stages in ["evaluate", "train+evaluate"]:
         checkpoint_val, checkpoint_train, checkpoint_last = locate_checkpoints(ckpt_dir)
 
         # Test Last Checkpoint
-        deeprock_task.eval(
-            model=model,
-            ckpt_path=checkpoint_last,
-            logs_dir=logs_dir,
-            run_name="last",
-            device=device,
-        )
+        if checkpoint_last is not None:
+            deeprock_task.eval(
+                model=model,
+                logs_dir=logs_dir,
+                execution_id=execution_id,
+                ckpt_path=checkpoint_last,
+                ckpt_name="last",
+                accelerator=accelerator,
+                devices=devices,
+                precision=precision,
+            )
         # Test Best Val Loss
-        deeprock_task.eval(
-            model=model,
-            ckpt_path=checkpoint_val,
-            logs_dir=logs_dir,
-            run_name="best_val",
-            device=device,
-        )
+        if checkpoint_val is not None:
+            deeprock_task.eval(
+                model=model,
+                logs_dir=logs_dir,
+                execution_id=execution_id,
+                ckpt_path=checkpoint_val,
+                ckpt_name="best_val",
+                accelerator=accelerator,
+                devices=devices,
+                precision=precision,
+            )
         # Test Best Train Loss
-        deeprock_task.eval(
-            model=model,
-            ckpt_path=checkpoint_train,
-            logs_dir=logs_dir,
-            run_name="best_train",
-            device=device,
-        )
+        if checkpoint_train is not None:
+            deeprock_task.eval(
+                model=model,
+                logs_dir=logs_dir,
+                execution_id=execution_id,
+                ckpt_path=checkpoint_train,
+                ckpt_name="best_train",
+                accelerator=accelerator,
+                devices=devices,
+                precision=precision,
+            )
