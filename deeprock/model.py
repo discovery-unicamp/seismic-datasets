@@ -209,7 +209,7 @@ class DeepRockModel(L.LightningModule):
         for i, p in enumerate(pad):
             sl[i - 2] = slice(p[0], p[1])
         return data[tuple(sl)]
-    
+
     def _activation_function(self, data: torch.Tensor):
         if self.task_type == "binary":
             return torch.sigmoid(data)
@@ -257,7 +257,9 @@ class DeepRockModel(L.LightningModule):
                 if "pad_label" in metadata
                 else y
             )
-            y_hat_full = torch.zeros(y_hat.shape[1], *y.shape[-2:], dtype=y_hat.dtype, device=y_hat.device)
+            y_hat_full = torch.zeros(
+                y_hat.shape[1], *y.shape[-2:], dtype=y_hat.dtype, device=y_hat.device
+            )
             weights = torch.zeros_like(y_hat_full)
             y_hat = self._activation_function(y_hat)
             for points, part in zip(metadata["points"][0], y_hat):
@@ -266,7 +268,9 @@ class DeepRockModel(L.LightningModule):
                 weights[sl] += 1
 
             y_hat = y_hat_full / weights
-            y_hat = y_hat.unsqueeze(0) if y_hat.ndim == 3 else y_hat # unsqueeze batch_dim
+            y_hat = (
+                y_hat.unsqueeze(0) if y_hat.ndim == 3 else y_hat
+            )  # unsqueeze batch_dim
 
         if self.task_type in ["regression", "binary"]:  # check if it is needed
             y = y.unsqueeze(1) if y.ndim == 3 else y

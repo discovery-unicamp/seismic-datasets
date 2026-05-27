@@ -34,11 +34,7 @@ class SeismicAttributeDataModule(DeepRockDataModule):
         }
     }
 
-    def __init__(
-        self,
-        attribute: str,
-        **datamodule_kwargs
-    ):
+    def __init__(self, attribute: str, **datamodule_kwargs):
         super().__init__(**datamodule_kwargs)
         self.attribute = attribute
 

@@ -1,5 +1,8 @@
 from deeprock.datamodules.base import DeepRockDataModule
-from deeprock.datamodules.channel_identification import BinaryChannelIdentificationDataModule, ChannelIdentificationDataModule
+from deeprock.datamodules.channel_identification import (
+    BinaryChannelIdentificationDataModule,
+    ChannelIdentificationDataModule,
+)
 from deeprock.datamodules.facies import FaciesDataModule
 from deeprock.datamodules.faults import FaultsDataModule
 from deeprock.datamodules.salt import SaltDataModule

@@ -4,7 +4,9 @@ from torch import nn
 
 # TODO move to Minerva
 class LinearSegmentationHead(nn.Module):
-    def __init__(self, embed_dim, out_channels, output_shape=None, model_resolution=None):
+    def __init__(
+        self, embed_dim, out_channels, output_shape=None, model_resolution=None
+    ):
         super().__init__()
         self.model_resolution = model_resolution
         self.out_channels = out_channels

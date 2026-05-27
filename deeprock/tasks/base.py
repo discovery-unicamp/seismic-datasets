@@ -65,7 +65,7 @@ class DeepRockTask:
     @property
     def loss(self):
         raise NotImplementedError
-    
+
     @property
     def out_channels(self):
         if self.datamodule is not None:
@@ -77,7 +77,6 @@ class DeepRockTask:
         if self.datamodule is not None:
             return self.datamodule.output_shape
         return None
-    
 
     def plot(self):
         raise NotImplementedError
@@ -155,11 +154,16 @@ class BinaryTask(DeepRockTask):
         for th in thresholds:
             f1[th] = float(val_trainer.callback_metrics[f"val_f1-{th:.2f}"].item())
             iou[th] = float(val_trainer.callback_metrics[f"val_iou-{th:.2f}"].item())
-        f1_best_thr = max(f1, key=f1.get) # type: ignore
-        iou_best_thr = max(iou, key=iou.get) # type: ignore
+        f1_best_thr = max(f1, key=f1.get)  # type: ignore
+        iou_best_thr = max(iou, key=iou.get)  # type: ignore
 
-        os.makedirs(os.path.join(str(logs_dir), "lightning_logs", run_name), exist_ok=True)
-        with open(os.path.join(str(logs_dir), "lightning_logs", run_name, "th_search.json"), "w") as f:
+        os.makedirs(
+            os.path.join(str(logs_dir), "lightning_logs", run_name), exist_ok=True
+        )
+        with open(
+            os.path.join(str(logs_dir), "lightning_logs", run_name, "th_search.json"),
+            "w",
+        ) as f:
             json.dump(
                 {
                     "search_space": list(thresholds),
@@ -228,7 +232,7 @@ class SegmentationTask(DeepRockTask):
             f"miou-{average}": JaccardIndex(
                 num_classes=self.datamodule.out_channels,
                 task="multiclass",
-                average=average, # type: ignore
+                average=average,  # type: ignore
                 ignore_index=-1,
             )
             for average in ["macro", "micro", "weighted"]
@@ -238,7 +242,7 @@ class SegmentationTask(DeepRockTask):
             f"f1-{average}": F1Score(
                 num_classes=self.datamodule.out_channels,
                 task="multiclass",
-                average=average, # type: ignore
+                average=average,  # type: ignore
                 ignore_index=-1,
             )
             for average in ["macro", "micro", "weighted"]

@@ -121,7 +121,9 @@ def benchmark(
     deeprock_task.setup()
 
     meta_data = (
-        torch.from_numpy(deeprock_task.datamodule.train_dataset[0][0]).unsqueeze(0).to("meta")
+        torch.from_numpy(deeprock_task.datamodule.train_dataset[0][0])
+        .unsqueeze(0)
+        .to("meta")
     )
     meta_backbone = copy.deepcopy(backbone).to("meta")
     meta_output = (

@@ -108,7 +108,6 @@ class DeepRockDataset(SimpleDataset):
             data = np.clip(data, 0, 1)
         return data
 
-
     def _pad(
         self, data: np.ndarray, value: Optional[float] = None
     ) -> Tuple[np.ndarray, Tuple[slice, slice]]:
@@ -198,11 +197,7 @@ class DeepRockDataset(SimpleDataset):
                 items[1],
             )
         if self.domain_norm is not None:
-            items = (
-                self._domain_norm(items[0]),
-                items[1]
-            )
-
+            items = (self._domain_norm(items[0]), items[1])
 
         return (
             (
@@ -255,7 +250,6 @@ class DeepRockDataModule(L.LightningDataModule):
         self.train_dataset = None
         self.test_dataset = None
         self.val_dataset = None
-
 
     def setup(self, stage: str = None):
         self.train_dataset = self.get_dataset("train")
