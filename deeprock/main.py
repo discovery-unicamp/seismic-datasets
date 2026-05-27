@@ -192,20 +192,21 @@ def benchmark(
 
     logs_dir = Path(logs_dir) / os.path.join(*task.lower().split(":"))
     ckpt_dir = logs_dir / "checkpoints"
-    CSVlogger = CSVLogger(save_dir=logs_dir, version="train")
-    checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb = (
-        checkpointing_callbacks(ckpt_dir)
-    )
-
-    trainer = L.Trainer(
-        max_epochs=epochs,
-        logger=CSVlogger,
-        callbacks=[checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb],
-        accelerator=device,
-    )
-
+    
     if stages in ["train", "train+evaluate"]:
-        # Train + Val
+        CSVlogger = CSVLogger(save_dir=logs_dir, version="train")
+        checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb = (
+            checkpointing_callbacks(ckpt_dir)
+        )
+
+        trainer = L.Trainer(
+            max_epochs=epochs,
+            logger=CSVlogger,
+            callbacks=[checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb],
+            accelerator=device,
+        )
+
+            # Train + Val
         trainer.fit(model, deeprock_task.datamodule)
 
     if stages in ["evaluate", "train+evaluate"]:
