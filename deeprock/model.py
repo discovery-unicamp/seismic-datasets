@@ -20,7 +20,7 @@ class DeepRockModel(L.LightningModule):
         adapter: Optional[
             Callable[[torch.nn.Module, torch.Tensor, str], torch.Tensor]
         ] = None,
-        learning_rate: float = 1e-3,
+        learning_rate: Tuple[float, float] = (1e-3, 1e-3),
         train_metrics: Optional[Dict[str, Metric]] = None,
         val_metrics: Optional[Dict[str, Metric]] = None,
         test_metrics: Optional[Dict[str, Metric]] = None,
