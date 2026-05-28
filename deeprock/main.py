@@ -200,13 +200,16 @@ def benchmark(
     if freeze_backbone:
         learning_rate[0] = 0 # type: ignore
 
+    if isinstance(learning_rate, list):
+        learning_rate = tuple(learning_rate) # type: ignore
+
     model = DeepRockModel(
         backbone=backbone,
         prediction_head=prediction_head,
         adapter=backbone_adapter,
         loss_fn=deeprock_task.loss,
         task_type=deeprock_task.task_type,
-        learning_rate=learning_rate,
+        learning_rate=learning_rate, # type: ignore
         train_metrics=deeprock_task.train_metrics,
         val_metrics=deeprock_task.val_metrics,
         test_metrics=deeprock_task.test_metrics,
