@@ -128,6 +128,7 @@ def benchmark(
     stages: Literal["train", "evaluate", "train+evaluate"] = "train+evaluate",
     batch_size: Optional[int] = None,
     eval_batch_size: Optional[int] = None,
+    experiment_metadata: Optional[str] = None,
 ):
     # Cast to Path objects
     data_dir = Path(data_dir)
@@ -221,6 +222,12 @@ def benchmark(
     )
     ckpt_dir = logs_dir / str(execution_id) / "checkpoints"
 
+    if experiment_metadata is not None:
+        config_dir = logs_dir / str(execution_id) / "config.yaml"
+        config_dir.parent.mkdir(parents=True, exist_ok=True)
+        with open(config_dir, "w") as f:
+            f.write(experiment_metadata)
+        print(f"Experiment metadata saved to {config_dir}")
     # Set seed as same as the execution_id
     L.seed_everything(execution_id, workers=True)
 
