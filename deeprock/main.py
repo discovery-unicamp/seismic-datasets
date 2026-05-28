@@ -9,6 +9,7 @@ from torch import nn
 import lightning as L
 from lightning.pytorch.callbacks import ModelCheckpoint
 from lightning.pytorch.loggers import CSVLogger
+from minerva.utils.typing import PathLike
 
 
 from deeprock.tasks import (
@@ -106,8 +107,8 @@ def locate_checkpoints(ckpt_dir: Path):
 def benchmark(
     backbone: nn.Module,
     task: str,
-    data_dir: Path,
-    logs_dir: Path,
+    data_dir: PathLike,
+    logs_dir: PathLike,
     prediction_head: Union[Literal["linear"], nn.Module] = "linear",
     backbone_adapter: Optional[Callable] = None,
     epochs: int = 100,
@@ -128,6 +129,10 @@ def benchmark(
     batch_size: Optional[int] = None,
     eval_batch_size: Optional[int] = None,
 ):
+    # Cast to Path objects
+    data_dir = Path(data_dir)
+    logs_dir = Path(logs_dir)
+
     selected_task = TASKS.get(task)
     if selected_task is None:
         raise ValueError(
