@@ -115,6 +115,36 @@ bash plot_some_samples.sh
 Note: For this dataset, we plot the whole panels for the test partition, but when loading them with the 
 specialized reader, these panels will be subdivided into patches.
 
+## 4) BSDS Evaluation for Thebe
+
+The training CLI can report the BSDS-style ODS/OIS/AP metrics used by An et al.
+for Thebe fault recognition. This path is only intended for `faults/thebe` and
+uses the original `py-bsds500` backend from the paper repository. After
+installing the project requirements, prepare that backend once from the
+repository root:
+
+```bash
+python deeprock/utils/setup_an_pybsds500.py
+```
+
+Then enable BSDS while evaluating or training:
+
+```bash
+python deeprock/utils/train.py \
+    --model deeplabv3 \
+    --task faults \
+    --dataset thebe \
+    --root_data_dir /path/to/processed/faults/thebe/partition_method_predefined \
+    --bsds_enable
+```
+
+The setup script clones only the paper repository's `py-bsds500` folder into
+`.cache/an_pybsds500/`, compiles `correspond_pixels`, and runs a smoke test.
+The BSDS evaluator auto-detects that cache path. It reconstructs each padded
+test panel from patch logits, crops it back to the original Thebe panel size,
+applies the paper crop `800:1300`, downsamples by `3`, and then calls
+`py-bsds500`.
+
 ## Supported Partition Methods
 
 The following partition methods are supported, which can be selected using the `--partition_method` argument in `create_dataset.py`:

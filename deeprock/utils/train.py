@@ -34,7 +34,15 @@ from minerva.transforms.transform import (
 
 from data import NumpyFolderReader, NumpyPatchReader
 from loss import BCEDiceLoss
-from metrics import compute_binary_segmentation_metrics, search_best_threshold
+from metrics import (
+    compute_binary_ods_ois_metrics,
+    compute_binary_segmentation_metrics,
+    search_best_threshold,
+)
+from bsds2d import (
+    ThebeBSDS2DConfig,
+    evaluate_thebe_bsds_from_model,
+)
 import torchinfo
 from minerva.pipelines.experiment import using_redirected_outputs
 
@@ -1071,15 +1079,130 @@ def _stack_targets(dataset: Any) -> torch.Tensor:
     )
 
 
+def _get_trainer_device(trainer: L.Trainer) -> torch.device:
+    """Return the device Lightning selected for this trainer."""
+
+    strategy = getattr(trainer, "strategy", None)
+    root_device = getattr(strategy, "root_device", None)
+    if root_device is not None:
+        return torch.device(root_device)
+    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+def _first_tensor(output: Any) -> torch.Tensor:
+    """Extract the logits tensor from common model output containers."""
+
+    if isinstance(output, dict):
+        return output["logits"]
+    if isinstance(output, (list, tuple)):
+        return output[0]
+    return output
+
+
+@torch.no_grad()
+def _compute_binary_segmentation_metrics_from_dataloader(
+    model: L.LightningModule,
+    dataloader: Any,
+    threshold: float,
+    device: torch.device,
+) -> dict[str, float]:
+    """Compute binary test metrics batch-by-batch to keep memory bounded."""
+
+    model = model.to(device)
+    model.eval()
+    auprc_bins = 100
+    tp = torch.zeros((), device=device, dtype=torch.float64)
+    fp = torch.zeros((), device=device, dtype=torch.float64)
+    tn = torch.zeros((), device=device, dtype=torch.float64)
+    fn = torch.zeros((), device=device, dtype=torch.float64)
+    pos_hist = torch.zeros((auprc_bins,), device=device, dtype=torch.float64)
+    neg_hist = torch.zeros((auprc_bins,), device=device, dtype=torch.float64)
+
+    try:
+        from tqdm.auto import tqdm
+
+        iterator = tqdm(dataloader, desc="Evaluating binary test", unit="batch")
+    except Exception:
+        iterator = dataloader
+
+    for batch in iterator:
+        x, targets = batch
+        logits = _first_tensor(model(x.to(device)))
+        if logits.ndim == 4 and logits.shape[1] == 1:
+            logits = logits.squeeze(1)
+        if targets.ndim == 4 and targets.shape[1] == 1:
+            targets = targets.squeeze(1)
+
+        probs = torch.sigmoid(logits.float())
+        preds = (probs >= threshold).long()
+        targets = (targets.to(device) > 0).long()
+
+        preds_bool = preds.bool()
+        targets_bool = targets.bool()
+        tp += (preds_bool & targets_bool).sum(dtype=torch.float64)
+        fp += (preds_bool & ~targets_bool).sum(dtype=torch.float64)
+        tn += (~preds_bool & ~targets_bool).sum(dtype=torch.float64)
+        fn += (~preds_bool & targets_bool).sum(dtype=torch.float64)
+
+        bin_idx = torch.clamp(
+            (probs.reshape(-1) * float(auprc_bins)).to(dtype=torch.long),
+            min=0,
+            max=auprc_bins - 1,
+        )
+        flat_targets = targets_bool.reshape(-1)
+        pos_hist.scatter_add_(
+            dim=0,
+            index=bin_idx,
+            src=flat_targets.to(dtype=torch.float64),
+        )
+        neg_hist.scatter_add_(
+            dim=0,
+            index=bin_idx,
+            src=(~flat_targets).to(dtype=torch.float64),
+        )
+
+    eps = 1e-6
+    total = tp + fp + tn + fn
+    precision = tp / (tp + fp + eps)
+    recall = tp / (tp + fn + eps)
+    specificity = tn / (tn + fp + eps)
+    dice_f1 = (2.0 * tp) / (2.0 * tp + fp + fn + eps)
+    iou_jaccard = tp / (tp + fp + fn + eps)
+    mcc_den = torch.sqrt((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn) + eps)
+
+    tp_curve = torch.flip(torch.cumsum(torch.flip(pos_hist, dims=(0,)), dim=0), dims=(0,))
+    fp_curve = torch.flip(torch.cumsum(torch.flip(neg_hist, dims=(0,)), dim=0), dims=(0,))
+    precision_curve = tp_curve / (tp_curve + fp_curve + eps)
+    recall_curve = tp_curve / (pos_hist.sum() + eps)
+    order = torch.argsort(recall_curve)
+    auprc = torch.trapz(precision_curve[order], recall_curve[order])
+
+    metrics = {
+        "pixel_accuracy": float(((tp + tn) / (total + eps)).item()),
+        "precision": float(precision.item()),
+        "recall": float(recall.item()),
+        "specificity": float(specificity.item()),
+        "dice_f1": float(dice_f1.item()),
+        "iou_jaccard": float(iou_jaccard.item()),
+        "mcc": float((((tp * tn) - (fp * fn)) / mcc_den).item()),
+        "auprc": float(auprc.item()),
+    }
+    metrics["balanced_accuracy"] = 0.5 * (metrics["recall"] + metrics["specificity"])
+    return metrics
+
+
 def evaluate(
     model: L.LightningModule,
     data_module: MinervaDataModule,
     trainer: L.Trainer,
+    task: str,
+    dataset: str,
     task_type: Literal["multiclass", "binary", "regression"],
     num_classes: int,
     binary_selection_metric: str,
     threshold: float | None,
     superres_output_shape: tuple[int, int] | None,
+    bsds_config: ThebeBSDS2DConfig | None,
 ) -> dict[str, float]:
     """Evaluate trained model on validation and test splits.
 
@@ -1091,6 +1214,10 @@ def evaluate(
             Data module with train/val/test datasets.
     trainer : lightning.Trainer
             Configured Lightning trainer.
+    task : str
+            Task name.
+    dataset : str
+            Dataset name.
     task_type : {"multiclass", "binary", "regression"}
             Task type.
     num_classes : int
@@ -1106,19 +1233,18 @@ def evaluate(
             Evaluation metrics.
     """
 
-    val_predictions = trainer.predict(
-        model=model, dataloaders=data_module.val_dataloader()
-    )
-    test_predictions = trainer.predict(
-        model=model, dataloaders=data_module.test_dataloader()
-    )
-
-    val_logits = _cat_predictions(val_predictions)
-    test_logits = _cat_predictions(test_predictions)
-    val_targets = _stack_targets(data_module.val_dataset)
-    test_targets = _stack_targets(data_module.test_dataset)
-
     if task_type == "multiclass":
+        val_predictions = trainer.predict(
+            model=model, dataloaders=data_module.val_dataloader()
+        )
+        test_predictions = trainer.predict(
+            model=model, dataloaders=data_module.test_dataloader()
+        )
+        val_logits = _cat_predictions(val_predictions)
+        test_logits = _cat_predictions(test_predictions)
+        val_targets = _stack_targets(data_module.val_dataset)
+        test_targets = _stack_targets(data_module.test_dataset)
+
         if val_targets.ndim == 4 and val_targets.shape[1] == 1:
             val_targets = val_targets.squeeze(1)
         if test_targets.ndim == 4 and test_targets.shape[1] == 1:
@@ -1146,21 +1272,31 @@ def evaluate(
         }
 
     if task_type == "binary":
+        val_predictions = trainer.predict(
+            model=model, dataloaders=data_module.val_dataloader()
+        )
+        val_logits = _cat_predictions(val_predictions)
+        val_targets = _stack_targets(data_module.val_dataset)
+
         if val_targets.ndim == 4 and val_targets.shape[1] == 1:
             val_targets = val_targets.squeeze(1)
-        if test_targets.ndim == 4 and test_targets.shape[1] == 1:
-            test_targets = test_targets.squeeze(1)
 
         metric_device = val_logits.device
         val_logits = val_logits.to(metric_device)
-        test_logits = test_logits.to(metric_device)
         val_targets = val_targets.to(metric_device)
-        test_targets = test_targets.to(metric_device)
 
         if val_logits.ndim == 4 and val_logits.shape[1] == 1:
             val_logits = val_logits.squeeze(1)
-        if test_logits.ndim == 4 and test_logits.shape[1] == 1:
-            test_logits = test_logits.squeeze(1)
+
+        eval_device = _get_trainer_device(trainer)
+        val_ods_ois_metrics = {}
+        if (task, dataset) == ("faults", "thebe"):
+            val_ods_ois_metrics = compute_binary_ods_ois_metrics(
+                logits=val_logits,
+                targets=val_targets,
+                apply_sigmoid=True,
+                device=str(eval_device),
+            )
 
         if threshold is not None:
             best_threshold = float(threshold)
@@ -1172,15 +1308,59 @@ def evaluate(
                 apply_sigmoid=True,
             )
 
-        metrics = compute_binary_segmentation_metrics(
-            logits=test_logits,
-            targets=test_targets,
-            threshold=best_threshold,
-            apply_sigmoid=True,
-            device=str(metric_device),
-        )
+        if (task, dataset) == ("faults", "thebe"):
+            metrics = _compute_binary_segmentation_metrics_from_dataloader(
+                model=model,
+                dataloader=data_module.test_dataloader(),
+                threshold=best_threshold,
+                device=eval_device,
+            )
+        else:
+            test_predictions = trainer.predict(
+                model=model, dataloaders=data_module.test_dataloader()
+            )
+            test_logits = _cat_predictions(test_predictions)
+            test_targets = _stack_targets(data_module.test_dataset)
+            if test_targets.ndim == 4 and test_targets.shape[1] == 1:
+                test_targets = test_targets.squeeze(1)
+            if test_logits.ndim == 4 and test_logits.shape[1] == 1:
+                test_logits = test_logits.squeeze(1)
+            metrics = compute_binary_segmentation_metrics(
+                logits=test_logits.to(metric_device),
+                targets=test_targets.to(metric_device),
+                threshold=best_threshold,
+                apply_sigmoid=True,
+                device=str(metric_device),
+            )
         metrics["threshold"] = float(best_threshold)
+        metrics.update(
+            {f"val_{key}": float(value) for key, value in val_ods_ois_metrics.items()}
+        )
+        if bsds_config is not None:
+            if (task, dataset) != ("faults", "thebe"):
+                raise ValueError("BSDS evaluation is only supported for faults/thebe.")
+            bsds_metrics = evaluate_thebe_bsds_from_model(
+                model=model,
+                test_dataloader=data_module.test_dataloader(),
+                test_dataset=data_module.test_dataset,
+                config=bsds_config,
+                device=eval_device,
+            )
+            metrics.update(
+                {f"bsds_{key}": float(value) for key, value in bsds_metrics.items()}
+            )
         return {k: float(v) for k, v in metrics.items()}
+
+    val_predictions = trainer.predict(
+        model=model, dataloaders=data_module.val_dataloader()
+    )
+    test_predictions = trainer.predict(
+        model=model, dataloaders=data_module.test_dataloader()
+    )
+    val_logits = _cat_predictions(val_predictions)
+    test_logits = _cat_predictions(test_predictions)
+    val_targets = _stack_targets(data_module.val_dataset)
+    test_targets = _stack_targets(data_module.test_dataset)
 
     if val_logits.ndim == 4 and val_logits.shape[1] == 1:
         val_logits = val_logits.squeeze(1)
@@ -1390,6 +1570,57 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Optional patch normalization for Thebe data reader.",
     )
+    parser.add_argument(
+        "--bsds_enable",
+        action="store_true",
+        help="Enable paper-aligned BSDS boundary evaluation for faults/thebe.",
+    )
+    parser.add_argument(
+        "--bsds_pybsds_path",
+        type=Path,
+        default=None,
+        help=(
+            "Optional override path to An et al.'s compiled py-bsds500 directory. "
+            "By default, the evaluator searches the repo cache prepared by "
+            "deeprock/utils/setup_an_pybsds500.py and AN_PYBSDS500_PATH."
+        ),
+    )
+    parser.add_argument(
+        "--bsds_upper_bound",
+        type=int,
+        default=800,
+        help="Upper row bound for the Thebe BSDS crop.",
+    )
+    parser.add_argument(
+        "--bsds_lower_bound",
+        type=int,
+        default=1300,
+        help="Lower row bound for the Thebe BSDS crop.",
+    )
+    parser.add_argument(
+        "--bsds_scalefactor",
+        type=float,
+        default=3.0,
+        help="Downsampling factor used by the paper BSDS protocol.",
+    )
+    parser.add_argument(
+        "--bsds_n_thresholds",
+        type=int,
+        default=99,
+        help="Number of BSDS thresholds.",
+    )
+    parser.add_argument(
+        "--bsds_max_dist",
+        type=float,
+        default=0.0075,
+        help="BSDS correspond_pixels max_dist parameter.",
+    )
+    parser.add_argument(
+        "--bsds_max_panels",
+        type=int,
+        default=None,
+        help="Optional limit for quick BSDS smoke tests. Omit for all test panels.",
+    )
 
     parser.add_argument(
         "--results_output",
@@ -1421,6 +1652,22 @@ def main() -> None:
     spec = DATASET_SPECS[spec_key]
     root_data_dir = args.root_data_dir
     label_subdir = args.label_subdir or spec.label_subdir
+    bsds_config = None
+    if args.bsds_enable:
+        if spec_key != ("faults", "thebe"):
+            raise ValueError(
+                "--bsds_enable is only supported for task/dataset faults/thebe."
+            )
+        bsds_config = ThebeBSDS2DConfig(
+            pybsds_path=args.bsds_pybsds_path,
+            upper_bound=int(args.bsds_upper_bound),
+            lower_bound=int(args.bsds_lower_bound),
+            scalefactor=float(args.bsds_scalefactor),
+            n_thresholds=int(args.bsds_n_thresholds),
+            max_dist=float(args.bsds_max_dist),
+            max_panels=args.bsds_max_panels,
+            progress=True,
+        )
 
     if not root_data_dir.exists():
         raise FileNotFoundError(f"Processed data directory not found: {root_data_dir}")
@@ -1649,11 +1896,14 @@ def main() -> None:
                 model=model,
                 data_module=data_module,
                 trainer=trainer,
+                task=args.task,
+                dataset=args.dataset,
                 task_type=spec.task_type,
                 num_classes=spec.num_classes,
                 binary_selection_metric=args.binary_selection_metric,
                 threshold=args.threshold,
                 superres_output_shape=spec.superres_output_shape,
+                bsds_config=bsds_config,
             )
             results["final_model"] = final_results
 
@@ -1693,30 +1943,31 @@ def main() -> None:
                         model=checkpoint_model,
                         data_module=data_module,
                         trainer=trainer,
+                        task=args.task,
+                        dataset=args.dataset,
                         task_type=spec.task_type,
                         num_classes=spec.num_classes,
                         binary_selection_metric=args.binary_selection_metric,
                         threshold=args.threshold,
                         superres_output_shape=spec.superres_output_shape,
+                        bsds_config=bsds_config,
                     )
                     results[f"checkpoint_{checkpoint_name}"] = checkpoint_results
 
-        if (
-            fast_dev_run is False
-            and args.step in {"evaluate", "train-evaluate"}
-            and not evaluate_only
-        ):
+        if fast_dev_run is False and args.step in {"evaluate", "train-evaluate"}:
             print("\nEvaluation Results")
             for model_name, model_results in results.items():
                 print(f"\n[{model_name}]")
                 for key, value in model_results.items():
                     print(f"{key:20s}: {value:.6f}")
 
-            results_yaml = log_dir / "results.yaml"
-            _save_yaml(
-                results_yaml, {k: _serialize_for_yaml(v) for k, v in results.items()}
-            )
-            print(f"\nSaved results to: {results_yaml}")
+            if not evaluate_only:
+                results_yaml = log_dir / "results.yaml"
+                _save_yaml(
+                    results_yaml,
+                    {k: _serialize_for_yaml(v) for k, v in results.items()},
+                )
+                print(f"\nSaved results to: {results_yaml}")
 
             if args.results_output is not None:
                 args.results_output.parent.mkdir(parents=True, exist_ok=True)
