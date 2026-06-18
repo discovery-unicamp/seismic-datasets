@@ -82,6 +82,10 @@ class DeepRockTask:
     def plot(self):
         raise NotImplementedError
 
+    def _interpolate_eval_log_dir(self, logs_dir: Path, execution_id: int, ckpt_name: str):
+        run_name = f"evaluate/{ckpt_name}"
+        return logs_dir / str(execution_id) / "evaluate" / str(ckpt_name)
+
     def eval(
         self,
         model: DeepRockModel,
@@ -145,48 +149,6 @@ class BinaryTask(DeepRockTask):
         precision: str = "32-true",
         **kwargs,
     ):
-        # best threshold on validation set
-        val_trainer = L.Trainer(accelerator=accelerator, devices=devices, precision=precision)  # type: ignore
-        thresholds = np.round(np.linspace(0.05, 0.95, 19), decimals=3)
-        metrics = {}
-        for th in thresholds:
-            metrics[f"f1-{th:.2f}"] = BinaryF1Score(threshold=th, ignore_index=-1)
-            metrics[f"iou-{th:.2f}"] = BinaryJaccardIndex(threshold=th, ignore_index=-1)
-
-        model.metrics["val"] = metrics
-        val_trainer.validate(model, datamodule=self.datamodule, ckpt_path=ckpt_path)
-
-        f1 = {}
-        iou = {}
-        for th in thresholds:
-            f1[th] = float(val_trainer.callback_metrics[f"val_f1-{th:.2f}"].item())
-            iou[th] = float(val_trainer.callback_metrics[f"val_iou-{th:.2f}"].item())
-        f1_best_thr = max(f1, key=f1.get)  # type: ignore
-        iou_best_thr = max(iou, key=iou.get)  # type: ignore
-
-        os.makedirs(
-            os.path.join(str(logs_dir), "lightning_logs", run_name), exist_ok=True
-        )
-        with open(
-            os.path.join(str(logs_dir), "lightning_logs", run_name, "th_search.json"),
-            "w",
-        ) as f:
-            json.dump(
-                {
-                    "search_space": list(thresholds),
-                    "f1": {
-                        "best": f1_best_thr,
-                        "search": f1,
-                    },
-                    "iou": {
-                        "best": iou_best_thr,
-                        "search": iou,
-                    },
-                },
-                f,
-                indent=4,
-            )
-        self.threshold = iou_best_thr
         model.metrics["test"] = self.metrics
 
         return super().eval(
