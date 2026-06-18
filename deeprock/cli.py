@@ -35,13 +35,13 @@ def main(args: Optional[List[Any]] = None):
 
     benchmark(**objects)
 
-
-# if __name__ == "__main__":
+if __name__ == "__main__":
+    main()
     # main(args=[
     #     "--backbone", "class_path: minerva.models.nets.image.deeplabv3.DeepLabV3Backbone",
     #     "--task", "facies:aicrowd_seamai",
-    #     "--data_dir", "/workspaces/seismic-datasets/data/",
-    #     "--logs_dir", "/workspaces/seismic-datasets/logs_teste",
+    #     "--data_dir", "data/",
+    #     "--logs_dir", "logs_teste",
     #     "--prediction_head", "linear",
     #     "--epochs", "1",
     #     "--learning_rate", "1e-3",
