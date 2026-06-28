@@ -251,10 +251,10 @@ def benchmark(
         if debug_mode:
             print("Debug mode is ON. Reducing the number of batches for training and validation to 1% of the dataset.")
             additional_trainer_args = {
-                "limit_train_batches": 0.01,
-                "limit_val_batches": 0.01,
-                "limit_test_batches": 0.01,
-                "limit_predict_batches": 0.01,
+                "limit_train_batches": 10,
+                "limit_val_batches": 10,
+                "limit_test_batches": 10,
+                "limit_predict_batches": 10,
             }
         else:
             additional_trainer_args = {}

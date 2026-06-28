@@ -104,10 +104,10 @@ class DeepRockTask:
     ):
         if debug_mode:
             additional_trainer_args = {
-                "limit_train_batches": 0.1,
-                "limit_val_batches": 0.1,
-                "limit_test_batches": 0.1,
-                "limit_predict_batches": 0.1,
+                "limit_train_batches": 10,
+                "limit_val_batches": 10,
+                "limit_test_batches": 10,
+                "limit_predict_batches": 10,
             }
         else:
             additional_trainer_args = {}
@@ -179,10 +179,10 @@ class BinaryTask(DeepRockTask):
     ):
         if debug_mode:
             additional_trainer_args = {
-                "limit_train_batches": 0.1,
-                "limit_val_batches": 0.1,
-                "limit_test_batches": 0.1,
-                "limit_predict_batches": 0.1,
+                "limit_train_batches": 10,
+                "limit_val_batches": 10,
+                "limit_test_batches": 10,
+                "limit_predict_batches": 10,
             }
         else:
             additional_trainer_args = {}
