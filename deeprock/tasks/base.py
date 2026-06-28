@@ -99,12 +99,29 @@ class DeepRockTask:
         accelerator: str = "gpu",
         devices: Union[str, int, List[int]] = 1,
         precision: str = "32-true",
+        debug_mode: bool = False,
         **kwargs,
     ):
+        if debug_mode:
+            additional_trainer_args = {
+                "limit_train_batches": 0.1,
+                "limit_val_batches": 0.1,
+                "limit_test_batches": 0.1,
+                "limit_predict_batches": 0.1,
+            }
+        else:
+            additional_trainer_args = {}
+
         logger = CSVLogger(
             save_dir=logs_dir, name=str(execution_id), version=f"evaluate/{ckpt_name}"
         )
-        test_trainer = L.Trainer(logger=logger, accelerator=accelerator, devices=devices, precision=precision)  # type: ignore
+        test_trainer = L.Trainer(
+            logger=logger,
+            accelerator=accelerator,
+            devices=devices,
+            precision=precision,
+            **additional_trainer_args,
+        )  # type: ignore
         return test_trainer.test(model, datamodule=self.datamodule, ckpt_path=ckpt_path)
 
 
@@ -157,10 +174,26 @@ class BinaryTask(DeepRockTask):
         accelerator: str = "gpu",
         devices: Union[str, int, List[int]] = 1,
         precision: str = "32-true",
+        debug_mode: bool = False,
         **kwargs,
     ):
+        if debug_mode:
+            additional_trainer_args = {
+                "limit_train_batches": 0.1,
+                "limit_val_batches": 0.1,
+                "limit_test_batches": 0.1,
+                "limit_predict_batches": 0.1,
+            }
+        else:
+            additional_trainer_args = {}
+
         # best threshold on validation set
-        val_trainer = L.Trainer(accelerator=accelerator, devices=devices, precision=precision)  # type: ignore
+        val_trainer = L.Trainer(
+            accelerator=accelerator,
+            devices=devices,
+            precision=precision,
+            **additional_trainer_args,
+        )  # type: ignore
         thresholds = np.round(np.linspace(0.05, 0.95, 19), decimals=3)
         metrics = {}
         for th in thresholds:
@@ -232,6 +265,7 @@ class BinaryTask(DeepRockTask):
             accelerator=accelerator,
             devices=devices,
             precision=precision,
+            debug_mode=debug_mode,
             **kwargs,
         )
 
@@ -265,6 +299,7 @@ class RegressionTask(DeepRockTask):
         accelerator: str = "gpu",
         devices: Union[str, int, List[int]] = 1,
         precision: str = "32-true",
+        debug_mode: bool = False,
         **kwargs,
     ):
         return super().eval(
@@ -276,6 +311,7 @@ class RegressionTask(DeepRockTask):
             accelerator=accelerator,
             devices=devices,
             precision=precision,
+            debug_mode=debug_mode,
             **kwargs,
         )
 

@@ -1,5 +1,6 @@
 import argparse
 import copy
+from datetime import datetime
 import os
 from pathlib import Path
 from typing import List, Union, Literal, Callable, Optional, Tuple, Dict, Any
@@ -129,6 +130,7 @@ def benchmark(
     batch_size: Optional[int] = None,
     eval_batch_size: Optional[int] = None,
     experiment_metadata: Optional[str] = None,
+    debug_mode: bool = False
 ):
     # Cast to Path objects
     data_dir = Path(data_dir)
@@ -232,12 +234,30 @@ def benchmark(
     L.seed_everything(execution_id, workers=True)
 
     if stages in ["train", "train+evaluate"]:
+        train_done_file = logs_dir / str(execution_id) / "TRAIN_DONE"
+
+        if train_done_file.exists():
+            print(
+                f"Training already completed for execution_id {execution_id}. It would be better to evaluate the existing model or delete the existing log files...."
+            )
+
         CSVlogger = CSVLogger(
             save_dir=logs_dir, name=str(execution_id), version="train"
         )
         checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb = (
             checkpointing_callbacks(ckpt_dir)
         )
+
+        if debug_mode:
+            print("Debug mode is ON. Reducing the number of batches for training and validation to 1% of the dataset.")
+            additional_trainer_args = {
+                "limit_train_batches": 0.01,
+                "limit_val_batches": 0.01,
+                "limit_test_batches": 0.01,
+                "limit_predict_batches": 0.01,
+            }
+        else:
+            additional_trainer_args = {}
 
         trainer = L.Trainer(
             max_epochs=epochs,
@@ -246,10 +266,17 @@ def benchmark(
             accelerator=accelerator,
             devices=devices,
             precision=precision, # type: ignore
+            **additional_trainer_args
         )
 
         # Train + Val
         trainer.fit(model, deeprock_task.datamodule)
+
+        # Write a TRAIN_DONE file to indicate that training is complete
+        train_done_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(train_done_file, "a") as f:
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            f.write(f"Training completed on {now}\n")
 
     if stages in ["evaluate", "train+evaluate"]:
         checkpoint_val, checkpoint_train, checkpoint_last = locate_checkpoints(ckpt_dir)
