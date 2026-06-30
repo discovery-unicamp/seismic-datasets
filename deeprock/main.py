@@ -30,11 +30,11 @@ from deeprock.prediction_heads.mlp import MLPSegmentationHead
 TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
     "binary_channel_identification:cigChannel": (
         BinaryChannelIdentificationTask,
-        {"dataset": "cigChannel", "batch_size": 1024, "eval_batch_size": 256},
+        {"dataset": "cigChannel", "batch_size": 128, "eval_batch_size": 256},
     ),
     "channel_identification:cigChannel": (
         ChannelIdentificationTask,
-        {"dataset": "cigChannel", "batch_size": 1024, "eval_batch_size": 256},
+        {"dataset": "cigChannel", "batch_size": 128, "eval_batch_size": 256},
     ),
     "facies:aicrowd_seamai": (FaciesTask, {"dataset": "aicrowd_seamai"}),
     "faults:thebe": (FaultsTask, {"dataset": "thebe", "batch_size": 1024}),
