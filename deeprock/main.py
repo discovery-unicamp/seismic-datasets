@@ -25,6 +25,7 @@ from deeprock.tasks import (
 )
 from deeprock.model import DeepRockModel
 from deeprock.prediction_heads.linear import LinearSegmentationHead
+from deeprock.prediction_heads.mlp import MLPSegmentationHead
 
 TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
     "binary_channel_identification:cigChannel": (
@@ -53,7 +54,8 @@ TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
 }
 
 PREDICTION_HEADS: Dict[str, Callable[..., nn.Module]] = {
-    "linear": LinearSegmentationHead
+    "linear": LinearSegmentationHead,
+    "mlp": MLPSegmentationHead,
 }
 
 
