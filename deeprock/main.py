@@ -132,7 +132,11 @@ def benchmark(
     batch_size: Optional[int] = None,
     eval_batch_size: Optional[int] = None,
     experiment_metadata: Optional[str] = None,
-    debug_mode: bool = False
+    debug_mode: bool = False,
+    subset_type: Optional[Literal["random", "binary_tree", "first_n"]] = None,
+    subset_size: Optional[int] = None,
+    subset_kwargs: Optional[Dict[str, Any]] = None,
+    drop_last_train: bool = True,
 ):
     # Cast to Path objects
     data_dir = Path(data_dir)
@@ -144,6 +148,7 @@ def benchmark(
             f"Invalid task: {task}! Task must be one of the following: {', '.join(TASKS)}"
         )
 
+    # Task kwargs is the dataset kwargs for the selected
     task_kwargs = selected_task[1]
     # override batch size if provided as argument
     if batch_size is not None:
@@ -151,6 +156,13 @@ def benchmark(
     # override eval batch size if provided as argument
     if eval_batch_size is not None:
         task_kwargs["eval_batch_size"] = eval_batch_size
+
+    if subset_type is not None:
+        task_kwargs["train_subset_type"] = subset_type
+        task_kwargs["train_subset_size"] = subset_size
+        task_kwargs["train_subset_kwargs"] = subset_kwargs or {}
+    # This is useful when subset samples is less than batch size, and we want to avoid dropping the last batch
+    task_kwargs["drop_last_train"] = drop_last_train
 
     deeprock_task = selected_task[0](
         data_dir=data_dir,
@@ -168,7 +180,7 @@ def benchmark(
         raise ValueError("Task type must be defined in the task class!")
 
     meta_data = (
-        torch.from_numpy(deeprock_task.datamodule.train_dataset[0][0]) # type: ignore
+        torch.from_numpy(deeprock_task.datamodule.train_dataset[0][0])  # type: ignore
         .unsqueeze(0)
         .to("meta")
     )
@@ -194,19 +206,19 @@ def benchmark(
         )
 
     if isinstance(learning_rate, float):
-        learning_rate = [learning_rate, learning_rate] # type: ignore
-    elif len(learning_rate) == 1: # type: ignore
-        learning_rate = [learning_rate[0], learning_rate[0]] # type: ignore
-    elif len(learning_rate) > 2: # type: ignore
+        learning_rate = [learning_rate, learning_rate]  # type: ignore
+    elif len(learning_rate) == 1:  # type: ignore
+        learning_rate = [learning_rate[0], learning_rate[0]]  # type: ignore
+    elif len(learning_rate) > 2:  # type: ignore
         raise ValueError(
             "At most 2 learning rate values can be provided! One for the backbone and the second one for the prediction_head"
         )
 
     if freeze_backbone:
-        learning_rate[0] = 0 # type: ignore
+        learning_rate[0] = 0  # type: ignore
 
     if isinstance(learning_rate, list):
-        learning_rate = tuple(learning_rate) # type: ignore
+        learning_rate = tuple(learning_rate)  # type: ignore
 
     model = DeepRockModel(
         backbone=backbone,
@@ -214,16 +226,14 @@ def benchmark(
         adapter=backbone_adapter,
         loss_fn=deeprock_task.loss,
         task_type=deeprock_task.task_type,
-        learning_rate=learning_rate, # type: ignore
+        learning_rate=learning_rate,  # type: ignore
         train_metrics=deeprock_task.train_metrics,
         val_metrics=deeprock_task.val_metrics,
         test_metrics=deeprock_task.test_metrics,
         optimizer=optimizer,
     )
 
-    logs_dir = (
-        Path(logs_dir) / os.path.join(*task.lower().split(":"))
-    )
+    logs_dir = Path(logs_dir) / os.path.join(*task.lower().split(":"))
     ckpt_dir = logs_dir / str(execution_id) / "checkpoints"
 
     if experiment_metadata is not None:
@@ -251,7 +261,9 @@ def benchmark(
         )
 
         if debug_mode:
-            print("Debug mode is ON. Reducing the number of batches for training and validation to 1% of the dataset.")
+            print(
+                "Debug mode is ON. Reducing the number of batches for training and validation to 1% of the dataset."
+            )
             additional_trainer_args = {
                 "limit_train_batches": 10,
                 "limit_val_batches": 10,
@@ -267,8 +279,8 @@ def benchmark(
             callbacks=[checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb],
             accelerator=accelerator,
             devices=devices,
-            precision=precision, # type: ignore
-            **additional_trainer_args
+            precision=precision,  # type: ignore
+            **additional_trainer_args,
         )
 
         # Train + Val

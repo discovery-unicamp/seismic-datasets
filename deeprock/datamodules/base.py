@@ -9,6 +9,7 @@ import lightning as L
 from torch.utils.data import DataLoader
 
 from minerva.data.datasets.base import SimpleDataset
+from deeprock.datamodules.subsets import RandomSubset, BinaryTreeSubset, FirstNSubset
 
 
 class DeepRockDataset(SimpleDataset):
@@ -233,6 +234,10 @@ class DeepRockDataModule(L.LightningDataModule):
         eval_batch_size: int = 1,
         seed: int = 42,
         task_type: str = Literal["regression", "binary", "multiclass"],
+        train_subset_type: Optional[Literal["random", "binary_tree", "first_n"]] = None,
+        train_subset_size: Optional[int] = None,
+        train_subset_kwargs: Optional[dict] = None,
+        drop_last_train: bool = True,
     ):
         super().__init__()
         self.root_dir = Path(root_dir)
@@ -250,11 +255,24 @@ class DeepRockDataModule(L.LightningDataModule):
         self.train_dataset = None
         self.test_dataset = None
         self.val_dataset = None
+        self.train_subset_type = train_subset_type
+        self.train_subset_size = train_subset_size
+        self.train_subset_kwargs = train_subset_kwargs or {}
+        self.drop_last_train = drop_last_train
+        if self.train_subset_type is not None:
+            if self.train_subset_size is None:
+                raise ValueError(
+                    "subset_size must be specified when subset_type is provided."
+                )
+            if self.train_subset_size <= 0:
+                raise ValueError("subset_size must be a positive integer.")
 
     def setup(self, stage: str = None):
         self.train_dataset = self.get_dataset("train")
-        self.test_dataset = self.get_dataset("test")
+        if self.train_subset_type is not None:
+            self.train_dataset = self.get_subset(self.train_dataset)
         self.val_dataset = self.get_dataset("val")
+        self.test_dataset = self.get_dataset("test")
 
     def train_dataloader(self):
         return DataLoader(
@@ -262,7 +280,7 @@ class DeepRockDataModule(L.LightningDataModule):
             batch_size=self.batch_size,
             num_workers=torch.get_num_threads(),
             collate_fn=collate_fn,
-            drop_last=True,
+            drop_last=self.drop_last_train,
             shuffle=True,
         )
 
@@ -285,6 +303,27 @@ class DeepRockDataModule(L.LightningDataModule):
             drop_last=False,
             shuffle=False,
         )
+
+    def get_subset(self, dataset: DeepRockDataset) -> DeepRockDataset:
+        if self.train_subset_type == "random":
+            return RandomSubset(
+                dataset,
+                n_elements=self.train_subset_size,
+                # seed=self.seed,
+                **self.train_subset_kwargs,
+            )
+        elif self.train_subset_type == "binary_tree":
+            return BinaryTreeSubset(
+                dataset, n_elements=self.train_subset_size, **self.train_subset_kwargs
+            )
+        elif self.train_subset_type == "first_n":
+            return FirstNSubset(
+                dataset, n_elements=self.train_subset_size, **self.train_subset_kwargs
+            )
+        else:
+            raise ValueError(
+                f"Invalid subset_type '{self.train_subset_type}'. Must be 'random', 'binary_tree', or 'first_n'."
+            )
 
     def get_dataset(self, stage: Literal["train", "test", "val"]) -> DeepRockDataset:
         dataset_config = self.AVAILABLE_DATASETS[self.dataset]
