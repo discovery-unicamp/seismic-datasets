@@ -1,3 +1,5 @@
+from typing import Optional
+
 import torch
 from torch.utils.data import Subset
 from math import ceil, floor
@@ -64,7 +66,11 @@ class BinaryTreeSubset(Subset):
 
 class RandomSubset(Subset):
     def __init__(
-        self, dataset: torch.utils.data.Dataset, n_elements: int, sort: bool = True
+        self,
+        dataset: torch.utils.data.Dataset,
+        n_elements: int,
+        sort: bool = True,
+        seed: Optional[int] = None,
     ):
         """Subset selecting random indices from a dataset.
 
@@ -76,8 +82,13 @@ class RandomSubset(Subset):
             Number of elements to include in the subset.
         sort : bool, default=True
             Whether to sort the selected indices before constructing the subset.
+        seed : Optional[int], default=None
+            Seed for the random number generator.
         """
-        indices = torch.randperm(len(dataset))[:n_elements].tolist()
+        rng = torch.Generator()
+        if seed is not None:
+            rng.manual_seed(seed)
+        indices = torch.randperm(len(dataset), generator=rng)[:n_elements].tolist()
         if len(indices) != n_elements:
             raise ValueError(
                 f"Cannot build a random subset with {n_elements} elements from a dataset of size {len(dataset)}"
