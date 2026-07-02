@@ -26,6 +26,7 @@ from deeprock.tasks import (
 from deeprock.model import DeepRockModel
 from deeprock.prediction_heads.linear import LinearSegmentationHead
 from deeprock.prediction_heads.mlp import MLPSegmentationHead
+from deeprock.prediction_heads.aspp import DeepLabV3ASPP
 
 TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
     "binary_channel_identification:cigChannel": (
@@ -56,6 +57,7 @@ TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
 PREDICTION_HEADS: Dict[str, Callable[..., nn.Module]] = {
     "linear": LinearSegmentationHead,
     "mlp": MLPSegmentationHead,
+    "aspp": DeepLabV3ASPP,
 }
 
 
@@ -112,7 +114,7 @@ def benchmark(
     task: str,
     data_dir: PathLike,
     logs_dir: PathLike,
-    prediction_head: Union[Literal["linear"], nn.Module] = "linear",
+    prediction_head: Union[Literal["linear", "mlp", "aspp"], nn.Module] = "linear",
     backbone_adapter: Optional[Callable] = None,
     epochs: Optional[int] = None,
     max_steps: Optional[int] = None,
@@ -271,7 +273,7 @@ def benchmark(
 
         if debug_mode:
             print(
-                "Debug mode is ON. Reducing the number of batches for training and validation to 1% of the dataset."
+                "Debug mode is ON. Reducing the number of batches for training and validation to 10."
             )
             additional_trainer_args = {
                 "limit_train_batches": 10,
