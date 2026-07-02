@@ -114,7 +114,8 @@ def benchmark(
     logs_dir: PathLike,
     prediction_head: Union[Literal["linear"], nn.Module] = "linear",
     backbone_adapter: Optional[Callable] = None,
-    epochs: int = 100,
+    max_epochs: Optional[int] = None,
+    max_steps: Optional[int] = None,
     learning_rate: Union[float, Tuple[float, float]] = 1e-4,
     freeze_backbone: bool = False,
     optimizer: type = torch.optim.Adam,
@@ -138,6 +139,13 @@ def benchmark(
     subset_kwargs: Optional[Dict[str, Any]] = None,
     drop_last_train: bool = True,
 ):
+    if max_steps is None and max_epochs is None:
+        raise ValueError("Either num_steps or epochs must be provided!")
+    
+    # Check if num_steps and epochs are mutually exclusive
+    if max_steps is not None and max_epochs is not None:
+        raise ValueError("num_steps and epochs are mutually exclusive! Please provide only one of them.")
+
     # Cast to Path objects
     data_dir = Path(data_dir)
     logs_dir = Path(logs_dir)
@@ -273,8 +281,12 @@ def benchmark(
         else:
             additional_trainer_args = {}
 
+        if max_steps is not None:
+            additional_trainer_args["max_steps"] = max_steps
+        else:
+            additional_trainer_args["max_epochs"] = max_epochs
+
         trainer = L.Trainer(
-            max_epochs=epochs,
             logger=CSVlogger,
             callbacks=[checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb],
             accelerator=accelerator,
