@@ -192,6 +192,7 @@ class BinaryTask(DeepRockTask):
             accelerator=accelerator,
             devices=devices,
             precision=precision,
+            logger=False,
             **additional_trainer_args,
         )  # type: ignore
         thresholds = np.round(np.linspace(0.05, 0.95, 19), decimals=3)
