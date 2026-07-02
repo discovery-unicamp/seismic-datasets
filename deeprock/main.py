@@ -8,7 +8,7 @@ from typing import List, Union, Literal, Callable, Optional, Tuple, Dict, Any
 import torch
 from torch import nn
 import lightning as L
-from lightning.pytorch.callbacks import ModelCheckpoint
+from lightning.pytorch.callbacks import ModelCheckpoint, TQDMProgressBar
 from lightning.pytorch.loggers import CSVLogger
 from minerva.utils.typing import PathLike
 
@@ -114,7 +114,7 @@ def benchmark(
     logs_dir: PathLike,
     prediction_head: Union[Literal["linear"], nn.Module] = "linear",
     backbone_adapter: Optional[Callable] = None,
-    max_epochs: Optional[int] = None,
+    epochs: Optional[int] = None,
     max_steps: Optional[int] = None,
     learning_rate: Union[float, Tuple[float, float]] = 1e-4,
     freeze_backbone: bool = False,
@@ -138,12 +138,13 @@ def benchmark(
     subset_size: Optional[int] = None,
     subset_kwargs: Optional[Dict[str, Any]] = None,
     drop_last_train: bool = True,
+    progress_bar_refresh_rate: Optional[int] = 1
 ):
-    if max_steps is None and max_epochs is None:
+    if max_steps is None and epochs is None:
         raise ValueError("Either num_steps or epochs must be provided!")
     
     # Check if num_steps and epochs are mutually exclusive
-    if max_steps is not None and max_epochs is not None:
+    if max_steps is not None and epochs is not None:
         raise ValueError("num_steps and epochs are mutually exclusive! Please provide only one of them.")
 
     # Cast to Path objects
@@ -284,11 +285,22 @@ def benchmark(
         if max_steps is not None:
             additional_trainer_args["max_steps"] = max_steps
         else:
-            additional_trainer_args["max_epochs"] = max_epochs
+            additional_trainer_args["max_epochs"] = epochs
+
+        callbacks = [checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb]
+        if progress_bar_refresh_rate is not None:
+            tqdm_progress_bar = TQDMProgressBar(refresh_rate=progress_bar_refresh_rate)
+            callbacks.append(tqdm_progress_bar)
+        else:
+            print(
+                "Progress bar refresh rate is set to None. Progress bar will not be displayed."
+            )
+            additional_trainer_args["enable_progress_bar"] = False
+
 
         trainer = L.Trainer(
             logger=CSVlogger,
-            callbacks=[checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb],
+            callbacks=callbacks,
             accelerator=accelerator,
             devices=devices,
             precision=precision,  # type: ignore
