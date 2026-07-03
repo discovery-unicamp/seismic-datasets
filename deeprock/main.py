@@ -401,6 +401,7 @@ def train(
     model,
     ckpt_dir,
 ):
+
     CSVlogger = CSVLogger(save_dir=logs_dir, name=str(execution_id), version="train")
     checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb = (
         checkpointing_callbacks(ckpt_dir)
@@ -421,6 +422,8 @@ def train(
 
     if max_steps is not None:
         additional_trainer_args["max_steps"] = max_steps
+        additional_trainer_args["val_check_interval"] = max_steps // 10
+        additional_trainer_args["check_val_every_n_epoch"] = None
     else:
         additional_trainer_args["max_epochs"] = epochs
 
