@@ -71,7 +71,6 @@ class SETR_PUP(nn.Module):
         x = self.up4(x)
 
         x = self.classifier(x)
-        print(f"SETR_PUP output shape: {x.shape} (dtype: {x.dtype})")
         return x
 
     @staticmethod
