@@ -287,7 +287,7 @@ class DeepRockDataModule(L.LightningDataModule):
     def val_dataloader(self):
         return DataLoader(
             self.val_dataset,
-            batch_size=self.batch_size if self.crop_size is None else 1,
+            batch_size=self.batch_size if self.val_dataset.crop_size is None else 1,
             num_workers=torch.get_num_threads(),
             collate_fn=collate_fn,
             drop_last=False,
