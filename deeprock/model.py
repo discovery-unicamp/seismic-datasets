@@ -3,7 +3,7 @@ from typing import Any, Dict, Optional, Union, Callable, Tuple, Literal
 import lightning as L
 
 import torch
-from torchmetrics import Metric
+from torchmetrics import Metric, MeanMetric
 from minerva.models.loaders import LoadableModule
 
 from minerva.models.nets import SimpleSupervisedModel
@@ -85,6 +85,7 @@ class DeepRockModel(L.LightningModule):
         self.optimizer_kwargs = optimizer_kwargs or {}
         self.lr_scheduler = lr_scheduler
         self.lr_scheduler_kwargs = lr_scheduler_kwargs or {}
+        self.running_train_loss = MeanMetric()
 
         self._set_trainable_params()
 
@@ -286,6 +287,9 @@ class DeepRockModel(L.LightningModule):
             sync_dist=True,  # Add sync_dist parameter and set always true
         )
 
+        if step_name == "train":
+            self.running_train_loss(loss)
+
         metrics = self._compute_metrics(y_hat, y, step_name)
         for metric_name, metric_value in metrics.items():
             self.log(
@@ -311,9 +315,12 @@ class DeepRockModel(L.LightningModule):
 
     def on_train_epoch_end(self):
         self._epoch_metrics("train")
+        self.running_train_loss.reset()
 
     def on_validation_epoch_end(self):
         self._epoch_metrics("val")
+        current_avg_loss = self.running_train_loss.compute()
+        self.log("train_loss", current_avg_loss)
 
     def on_test_epoch_end(self):
         self._epoch_metrics("test")

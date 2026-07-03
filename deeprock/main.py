@@ -26,7 +26,7 @@ from deeprock.model import DeepRockModel
 from deeprock.prediction_heads.linear import LinearSegmentationHead
 from deeprock.prediction_heads.mlp import MLPSegmentationHead
 from deeprock.prediction_heads.aspp import DeepLabV3ASPP
-from deeprock.prediction_heads.setr_pup import SETR_PUP
+# from deeprock.prediction_heads.setr_pup import SETR_PUP
 
 TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
     "binary_channel_identification:cigChannel": (
@@ -58,7 +58,7 @@ PREDICTION_HEADS: Dict[str, Callable[..., nn.Module]] = {
     "linear": LinearSegmentationHead,
     "mlp": MLPSegmentationHead,
     "aspp": DeepLabV3ASPP,
-    "pup": SETR_PUP,
+    # "pup": SETR_PUP,
 }
 
 
