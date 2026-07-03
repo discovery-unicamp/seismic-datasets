@@ -288,6 +288,8 @@ def benchmark(
 
         if max_steps is not None:
             additional_trainer_args["max_steps"] = max_steps
+            additional_trainer_args["val_check_interval"] = max_steps//10
+            additional_trainer_args["check_val_every_n_epoch"] = None
         else:
             additional_trainer_args["max_epochs"] = epochs
 
