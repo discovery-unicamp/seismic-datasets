@@ -1,6 +1,6 @@
-import argparse
 import copy
 from datetime import datetime
+from contextlib import contextmanager
 import os
 from pathlib import Path
 from typing import List, Union, Literal, Callable, Optional, Tuple, Dict, Any
@@ -11,7 +11,6 @@ import lightning as L
 from lightning.pytorch.callbacks import ModelCheckpoint, TQDMProgressBar
 from lightning.pytorch.loggers import CSVLogger
 from minerva.utils.typing import PathLike
-
 
 from deeprock.tasks import (
     DeepRockTask,
@@ -27,6 +26,7 @@ from deeprock.model import DeepRockModel
 from deeprock.prediction_heads.linear import LinearSegmentationHead
 from deeprock.prediction_heads.mlp import MLPSegmentationHead
 from deeprock.prediction_heads.aspp import DeepLabV3ASPP
+from deeprock.prediction_heads.setr_pup import SETR_PUP
 
 TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
     "binary_channel_identification:cigChannel": (
@@ -58,7 +58,21 @@ PREDICTION_HEADS: Dict[str, Callable[..., nn.Module]] = {
     "linear": LinearSegmentationHead,
     "mlp": MLPSegmentationHead,
     "aspp": DeepLabV3ASPP,
+    "pup": SETR_PUP,
 }
+
+
+@contextmanager
+def mark_done(done_file: str):
+    try:
+        yield
+    except Exception:
+        raise
+    else:
+        done_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(done_file, "w") as f:
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            f.write(now)
 
 
 def checkpointing_callbacks(ckpt_path: Path):
@@ -114,7 +128,9 @@ def benchmark(
     task: str,
     data_dir: PathLike,
     logs_dir: PathLike,
-    prediction_head: Union[Literal["linear", "mlp", "aspp"], nn.Module] = "linear",
+    prediction_head: Union[
+        Literal["linear", "mlp", "aspp", "pup"], nn.Module
+    ] = "linear",
     backbone_adapter: Optional[Callable] = None,
     epochs: Optional[int] = None,
     max_steps: Optional[int] = None,
@@ -141,6 +157,7 @@ def benchmark(
     subset_kwargs: Optional[Dict[str, Any]] = None,
     drop_last_train: bool = True,
     progress_bar_refresh_rate: Optional[int] = 1,
+    skip_completed: bool = False,
 ):
     if max_steps is None and epochs is None:
         raise ValueError("Either num_steps or epochs must be provided!")
@@ -257,104 +274,174 @@ def benchmark(
         print(f"Experiment metadata saved to {config_dir}")
     # Set seed as same as the execution_id
     L.seed_everything(execution_id, workers=True)
+    train_done_file = logs_dir / str(execution_id) / "TRAIN_DONE"
+    evaluate_done_file = logs_dir / str(execution_id) / "EVALUATE_DONE"
 
     if stages in ["train", "train+evaluate"]:
-        train_done_file = logs_dir / str(execution_id) / "TRAIN_DONE"
-
-        if train_done_file.exists():
+        if train_done_file.exists() and skip_completed:
             print(
-                f"Training already completed for execution_id {execution_id}. It would be better to evaluate the existing model or delete the existing log files...."
+                f"Training already completed for execution_id {execution_id}. Skipping training..."
             )
-
-        CSVlogger = CSVLogger(
-            save_dir=logs_dir, name=str(execution_id), version="train"
-        )
-        checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb = (
-            checkpointing_callbacks(ckpt_dir)
-        )
-
-        if debug_mode:
-            print(
-                "Debug mode is ON. Reducing the number of batches for training and validation to 10."
-            )
-            additional_trainer_args = {
-                "limit_train_batches": 10,
-                "limit_val_batches": 10,
-                "limit_test_batches": 10,
-                "limit_predict_batches": 10,
-            }
         else:
-            additional_trainer_args = {}
+            if train_done_file.exists():
+                print(
+                    f"Training already completed for execution_id {execution_id}. Re-running training..."
+                )
+                train_done_file.unlink(
+                    missing_ok=True
+                )  # Remove the TRAIN_DONE file to allow re-running training
+            # As train changes, we need to remove the EVALUATE_DONE file to allow re-running evaluation
+            evaluate_done_file.unlink(
+                missing_ok=True
+            )  # Remove the EVALUATE_DONE file to allow re-running evaluation
 
-        if max_steps is not None:
-            additional_trainer_args["max_steps"] = max_steps
-        else:
-            additional_trainer_args["max_epochs"] = epochs
-
-        callbacks = [checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb]
-        if progress_bar_refresh_rate is not None:
-            tqdm_progress_bar = TQDMProgressBar(refresh_rate=progress_bar_refresh_rate)
-            callbacks.append(tqdm_progress_bar)
-        else:
-            print(
-                "Progress bar refresh rate is set to None. Progress bar will not be displayed."
-            )
-            additional_trainer_args["enable_progress_bar"] = False
-
-        trainer = L.Trainer(
-            logger=CSVlogger,
-            callbacks=callbacks,
-            accelerator=accelerator,
-            devices=devices,
-            precision=precision,  # type: ignore
-            **additional_trainer_args,
-        )
-
-        # Train + Val
-        trainer.fit(model, deeprock_task.datamodule)
-
-        # Write a TRAIN_DONE file to indicate that training is complete
-        train_done_file.parent.mkdir(parents=True, exist_ok=True)
-        with open(train_done_file, "a") as f:
-            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            f.write(f"Training completed on {now}\n")
+            with mark_done(train_done_file):
+                train(
+                    logs_dir,
+                    epochs,
+                    max_steps,
+                    accelerator,
+                    devices,
+                    precision,
+                    execution_id,
+                    debug_mode,
+                    progress_bar_refresh_rate,
+                    deeprock_task,
+                    model,
+                    ckpt_dir,
+                )
 
     if stages in ["evaluate", "train+evaluate"]:
-        checkpoint_val, checkpoint_train, checkpoint_last = locate_checkpoints(ckpt_dir)
+        if evaluate_done_file.exists() and skip_completed:
+            print(
+                f"Evaluation already completed for execution_id {execution_id}. Skipping evaluation..."
+            )
+        else:
+            if evaluate_done_file.exists():
+                print(
+                    f"Evaluation already completed for execution_id {execution_id}. Re-running evaluation..."
+                )
+                evaluate_done_file.unlink(
+                    missing_ok=True
+                )  # Remove the EVALUATE_DONE file to allow re-running evaluation
 
-        # Test Last Checkpoint
-        if checkpoint_last is not None:
-            deeprock_task.eval(
-                model=model,
-                logs_dir=logs_dir,
-                execution_id=execution_id,
-                ckpt_path=checkpoint_last,
-                ckpt_name="last",
-                accelerator=accelerator,
-                devices=devices,
-                precision=precision,
-            )
+            # Evaluate Checkpoints
+            with mark_done(evaluate_done_file):
+                evaluate(
+                    logs_dir,
+                    accelerator,
+                    devices,
+                    precision,
+                    execution_id,
+                    deeprock_task,
+                    model,
+                    ckpt_dir,
+                )
+
+
+def evaluate(
+    logs_dir,
+    accelerator,
+    devices,
+    precision,
+    execution_id,
+    deeprock_task,
+    model,
+    ckpt_dir,
+):
+    checkpoint_val, checkpoint_train, checkpoint_last = locate_checkpoints(ckpt_dir)
+    if checkpoint_last is not None:
+        deeprock_task.eval(
+            model=model,
+            logs_dir=logs_dir,
+            execution_id=execution_id,
+            ckpt_path=checkpoint_last,
+            ckpt_name="last",
+            accelerator=accelerator,
+            devices=devices,
+            precision=precision,
+        )
         # Test Best Val Loss
-        if checkpoint_val is not None:
-            deeprock_task.eval(
-                model=model,
-                logs_dir=logs_dir,
-                execution_id=execution_id,
-                ckpt_path=checkpoint_val,
-                ckpt_name="best_val",
-                accelerator=accelerator,
-                devices=devices,
-                precision=precision,
-            )
+    if checkpoint_val is not None:
+        deeprock_task.eval(
+            model=model,
+            logs_dir=logs_dir,
+            execution_id=execution_id,
+            ckpt_path=checkpoint_val,
+            ckpt_name="best_val",
+            accelerator=accelerator,
+            devices=devices,
+            precision=precision,
+        )
         # Test Best Train Loss
-        if checkpoint_train is not None:
-            deeprock_task.eval(
-                model=model,
-                logs_dir=logs_dir,
-                execution_id=execution_id,
-                ckpt_path=checkpoint_train,
-                ckpt_name="best_train",
-                accelerator=accelerator,
-                devices=devices,
-                precision=precision,
-            )
+    if checkpoint_train is not None:
+        deeprock_task.eval(
+            model=model,
+            logs_dir=logs_dir,
+            execution_id=execution_id,
+            ckpt_path=checkpoint_train,
+            ckpt_name="best_train",
+            accelerator=accelerator,
+            devices=devices,
+            precision=precision,
+        )
+
+
+def train(
+    logs_dir,
+    epochs,
+    max_steps,
+    accelerator,
+    devices,
+    precision,
+    execution_id,
+    debug_mode,
+    progress_bar_refresh_rate,
+    deeprock_task,
+    model,
+    ckpt_dir,
+):
+    CSVlogger = CSVLogger(save_dir=logs_dir, name=str(execution_id), version="train")
+    checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb = (
+        checkpointing_callbacks(ckpt_dir)
+    )
+
+    if debug_mode:
+        print(
+            "Debug mode is ON. Reducing the number of batches for training and validation to 10."
+        )
+        additional_trainer_args = {
+            "limit_train_batches": 10,
+            "limit_val_batches": 10,
+            "limit_test_batches": 10,
+            "limit_predict_batches": 10,
+        }
+    else:
+        additional_trainer_args = {}
+
+    if max_steps is not None:
+        additional_trainer_args["max_steps"] = max_steps
+    else:
+        additional_trainer_args["max_epochs"] = epochs
+
+    callbacks = [checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb]
+    if progress_bar_refresh_rate is not None:
+        tqdm_progress_bar = TQDMProgressBar(refresh_rate=progress_bar_refresh_rate)
+        callbacks.append(tqdm_progress_bar)
+    else:
+        print(
+            "Progress bar refresh rate is set to None. Progress bar will not be displayed."
+        )
+        additional_trainer_args["enable_progress_bar"] = False
+
+    trainer = L.Trainer(
+        logger=CSVlogger,
+        callbacks=callbacks,
+        accelerator=accelerator,
+        devices=devices,
+        precision=precision,  # type: ignore
+        **additional_trainer_args,
+    )
+
+    # Train + Val
+    trainer.fit(model, deeprock_task.datamodule)
