@@ -140,14 +140,16 @@ def benchmark(
     subset_size: Optional[int] = None,
     subset_kwargs: Optional[Dict[str, Any]] = None,
     drop_last_train: bool = True,
-    progress_bar_refresh_rate: Optional[int] = 1
+    progress_bar_refresh_rate: Optional[int] = 1,
 ):
     if max_steps is None and epochs is None:
         raise ValueError("Either num_steps or epochs must be provided!")
-    
+
     # Check if num_steps and epochs are mutually exclusive
     if max_steps is not None and epochs is not None:
-        raise ValueError("num_steps and epochs are mutually exclusive! Please provide only one of them.")
+        raise ValueError(
+            "num_steps and epochs are mutually exclusive! Please provide only one of them."
+        )
 
     # Cast to Path objects
     data_dir = Path(data_dir)
@@ -298,7 +300,6 @@ def benchmark(
                 "Progress bar refresh rate is set to None. Progress bar will not be displayed."
             )
             additional_trainer_args["enable_progress_bar"] = False
-
 
         trainer = L.Trainer(
             logger=CSVlogger,
