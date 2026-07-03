@@ -297,18 +297,18 @@ def benchmark(
 
             with mark_done(train_done_file):
                 train(
-                    logs_dir,
-                    epochs,
-                    max_steps,
-                    accelerator,
-                    devices,
-                    precision,
-                    execution_id,
-                    debug_mode,
-                    progress_bar_refresh_rate,
-                    deeprock_task,
-                    model,
-                    ckpt_dir,
+                    logs_dir=logs_dir,
+                    epochs=epochs,
+                    max_steps=max_steps,
+                    accelerator=accelerator,
+                    devices=devices,
+                    precision=precision,
+                    execution_id=execution_id,
+                    debug_mode=debug_mode,
+                    progress_bar_refresh_rate=progress_bar_refresh_rate,
+                    deeprock_task=deeprock_task,
+                    model=model,
+                    ckpt_dir=ckpt_dir,
                 )
 
     if stages in ["evaluate", "train+evaluate"]:
@@ -328,14 +328,14 @@ def benchmark(
             # Evaluate Checkpoints
             with mark_done(evaluate_done_file):
                 evaluate(
-                    logs_dir,
-                    accelerator,
-                    devices,
-                    precision,
-                    execution_id,
-                    deeprock_task,
-                    model,
-                    ckpt_dir,
+                    logs_dir=logs_dir,
+                    accelerator=accelerator,
+                    devices=devices,
+                    precision=precision,
+                    execution_id=execution_id,
+                    deeprock_task=deeprock_task,
+                    model=model,
+                    ckpt_dir=ckpt_dir,
                 )
 
 
