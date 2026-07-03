@@ -339,54 +339,6 @@ def benchmark(
                 )
 
 
-def evaluate(
-    logs_dir,
-    accelerator,
-    devices,
-    precision,
-    execution_id,
-    deeprock_task,
-    model,
-    ckpt_dir,
-):
-    checkpoint_val, checkpoint_train, checkpoint_last = locate_checkpoints(ckpt_dir)
-    if checkpoint_last is not None:
-        deeprock_task.eval(
-            model=model,
-            logs_dir=logs_dir,
-            execution_id=execution_id,
-            ckpt_path=checkpoint_last,
-            ckpt_name="last",
-            accelerator=accelerator,
-            devices=devices,
-            precision=precision,
-        )
-        # Test Best Val Loss
-    if checkpoint_val is not None:
-        deeprock_task.eval(
-            model=model,
-            logs_dir=logs_dir,
-            execution_id=execution_id,
-            ckpt_path=checkpoint_val,
-            ckpt_name="best_val",
-            accelerator=accelerator,
-            devices=devices,
-            precision=precision,
-        )
-        # Test Best Train Loss
-    if checkpoint_train is not None:
-        deeprock_task.eval(
-            model=model,
-            logs_dir=logs_dir,
-            execution_id=execution_id,
-            ckpt_path=checkpoint_train,
-            ckpt_name="best_train",
-            accelerator=accelerator,
-            devices=devices,
-            precision=precision,
-        )
-
-
 def train(
     logs_dir,
     epochs,
@@ -448,3 +400,51 @@ def train(
 
     # Train + Val
     trainer.fit(model, deeprock_task.datamodule)
+
+
+def evaluate(
+    logs_dir,
+    accelerator,
+    devices,
+    precision,
+    execution_id,
+    deeprock_task,
+    model,
+    ckpt_dir,
+):
+    checkpoint_val, checkpoint_train, checkpoint_last = locate_checkpoints(ckpt_dir)
+    if checkpoint_last is not None:
+        deeprock_task.eval(
+            model=model,
+            logs_dir=logs_dir,
+            execution_id=execution_id,
+            ckpt_path=checkpoint_last,
+            ckpt_name="last",
+            accelerator=accelerator,
+            devices=devices,
+            precision=precision,
+        )
+        # Test Best Val Loss
+    if checkpoint_val is not None:
+        deeprock_task.eval(
+            model=model,
+            logs_dir=logs_dir,
+            execution_id=execution_id,
+            ckpt_path=checkpoint_val,
+            ckpt_name="best_val",
+            accelerator=accelerator,
+            devices=devices,
+            precision=precision,
+        )
+        # Test Best Train Loss
+    if checkpoint_train is not None:
+        deeprock_task.eval(
+            model=model,
+            logs_dir=logs_dir,
+            execution_id=execution_id,
+            ckpt_path=checkpoint_train,
+            ckpt_name="best_train",
+            accelerator=accelerator,
+            devices=devices,
+            precision=precision,
+        )
