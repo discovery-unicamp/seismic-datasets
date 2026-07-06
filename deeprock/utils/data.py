@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import List, Optional, Union, Tuple, Literal
 import os
 import json
+import zarr
 from minerva.utils.typing import PathLike
 from minerva.data.readers import _Reader
 from minerva.data.readers.base_file_iterator import BaseFileIterator
@@ -17,6 +18,7 @@ class NumpyFolderReader(BaseFileIterator):
         key_index: Union[int, List[int]] = 0,
         reverse: bool = False,
         allow_pickle: bool = True,
+        skip: Optional[int] = None,
         array_key: Optional[str] = None,
     ):
         """Load image files from a directory.
@@ -56,6 +58,12 @@ class NumpyFolderReader(BaseFileIterator):
             raise NotADirectoryError(f"{path} is not a directory.")
 
         files = list(self.root_dir.rglob("*.npy")) + list(self.root_dir.rglob("*.npz"))
+        if skip is not None:
+            files = [
+                f
+                for i, f in enumerate(sorted(files))
+                if i%skip == 0
+            ]
         self.allow_pickle = allow_pickle
         self.array_key = array_key
         super().__init__(files, sort_method, delimiter, key_index, reverse)
@@ -244,3 +252,15 @@ class NumpyPatchReader(_Reader):
 
     def __str__(self) -> str:
         return f"NumpyPatchReader at '{self.root_dir}' ({len(self.files)} files and {self.patches[-1] if self.patches is not None else len(self.files)} patches)"
+
+
+class ZarrReader(_Reader):
+    def __init__(self, path):
+        self.array = zarr.open(path, mode="r")
+    
+    def __getitem__(self, index: int) -> np.ndarray:
+        return self.array[index]
+    
+    def __len__(self) -> int:
+        return self.array.shape[0]
+

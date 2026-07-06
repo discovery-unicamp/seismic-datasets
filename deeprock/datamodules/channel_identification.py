@@ -43,16 +43,16 @@ class BinaryChannelIdentificationDataModule(DeepRockDataModule):
             "partition": "partition_method_random",
             "readers": {
                 "train": (
-                    (NumpyFolderReader, dict(sort_method=["text"])),
-                    (NumpyFolderReader, dict(sort_method=["text"])),
+                    (NumpyFolderReader, dict(sort_method=["text"], skip=5)),
+                    (NumpyFolderReader, dict(sort_method=["text"], skip=5)),
                 ),
                 "test": (
                     (NumpyFolderReader, dict(sort_method=["text"])),
                     (NumpyFolderReader, dict(sort_method=["text"])),
                 ),
                 "val": (
-                    (NumpyFolderReader, dict(sort_method=["text"])),
-                    (NumpyFolderReader, dict(sort_method=["text"])),
+                    (NumpyFolderReader, dict(sort_method=["text"], skip=5)),
+                    (NumpyFolderReader, dict(sort_method=["text"], skip=5)),
                 ),
             },
             "data_transforms": TransformPipeline([CastTo("float32")]),

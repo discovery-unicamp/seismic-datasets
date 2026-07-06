@@ -16,6 +16,7 @@ from deeprock.tasks import (
     BinaryChannelIdentificationTask,
     ChannelIdentificationTask,
     FaciesTask,
+    FaciesTask2,
     FaultsTask,
     SaltTask,
     SeismicAttributeTask,
@@ -23,17 +24,19 @@ from deeprock.tasks import (
 )
 from deeprock.model import DeepRockModel
 from deeprock.prediction_heads.linear import LinearSegmentationHead
+from deeprock.prediction_heads.mlp import MLPSegmentationHead
 
 TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
     "binary_channel_identification:cigChannel": (
         BinaryChannelIdentificationTask,
-        {"dataset": "cigChannel", "batch_size": 1024, "eval_batch_size": 256},
+        {"dataset": "cigChannel", "batch_size": 128, "eval_batch_size": 256},
     ),
     "channel_identification:cigChannel": (
         ChannelIdentificationTask,
-        {"dataset": "cigChannel", "batch_size": 1024, "eval_batch_size": 256},
+        {"dataset": "cigChannel", "batch_size": 128, "eval_batch_size": 256},
     ),
     "facies:aicrowd_seamai": (FaciesTask, {"dataset": "aicrowd_seamai"}),
+    "facies:aicrowd_seamai*": (FaciesTask2, {"dataset": "aicrowd_seamai"}),
     "faults:thebe": (FaultsTask, {"dataset": "thebe", "batch_size": 1024}),
     "salt:tgs": (SaltTask, {"dataset": "tgs"}),
     "seismic_attribute_computation:F3:envelope": (
@@ -51,7 +54,8 @@ TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
 }
 
 PREDICTION_HEADS: Dict[str, Callable[..., nn.Module]] = {
-    "linear": LinearSegmentationHead
+    "linear": LinearSegmentationHead,
+    "mlp": MLPSegmentationHead,
 }
 
 
@@ -86,12 +90,13 @@ def benchmark(
     task: str,
     data_dir: Path,
     logs_dir: Path,
-    prediction_head: Union[Literal["linear"], nn.Module] = "linear",
+    prediction_head: Union[Literal["linear", "mlp"], nn.Module] = "linear",
     backbone_adapter: Optional[Callable] = None,
     epochs: int = 100,
     learning_rate: Union[float, Tuple[float, float]] = 1e-4,
     freeze_backbone: bool = False,
     optimizer: type = torch.optim.Adam,
+    user_transforms: Optional[Callable] = None,
     norm: Optional[Literal["znorm", "clipnorm"]] = None,
     domain_norm: Optional[List[Tuple[int, int]]] = None,
     model_resolution: Optional[int] = None,
@@ -110,6 +115,7 @@ def benchmark(
 
     deeprock_task = selected_task[0](
         data_dir=data_dir,
+        user_transforms=user_transforms,
         norm=norm,
         domain_norm=domain_norm,
         model_resolution=model_resolution,
@@ -169,7 +175,7 @@ def benchmark(
         optimizer=optimizer,
     )
 
-    logs_dir = Path(logs_dir) / os.path.join(*task.lower().split(":"))
+    logs_dir = Path(logs_dir) / os.path.join(*task.replace("*", "").lower().split(":"))
     ckpt_dir = logs_dir / "checkpoints"
     CSVlogger = CSVLogger(save_dir=logs_dir, version="train")
     checkpoint_val, checkpoint_train, checkpoint_last = checkpointing_callbacks(

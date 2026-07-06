@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Literal, Optional, Tuple, Any, List
+from typing import Literal, Optional, Tuple, Any, List, Callable
 from collections import defaultdict
 from itertools import cycle
 import torch
@@ -18,6 +18,7 @@ class DeepRockDataset(SimpleDataset):
         crop_size: Optional[Tuple[int, int]] = None,
         model_resolution: Optional[int] = None,
         target_size: Optional[Tuple[int, int]] = None,
+        user_transforms: Optional[Callable] = None,
         norm: Optional[Literal["znorm", "clipnorm"]] = None,
         domain_norm: List[Tuple[int, int]] = None,
         channels: int = 3,
@@ -36,6 +37,7 @@ class DeepRockDataset(SimpleDataset):
         self.crop_size = crop_size
         self.model_resolution = model_resolution
         self.target_size = target_size
+        self.user_transforms = user_transforms
         self.norm = norm
         self.domain_norm = domain_norm
         self.norm_label = False
@@ -43,6 +45,9 @@ class DeepRockDataset(SimpleDataset):
         self.data_transforms = data_transforms
         self.label_transforms = label_transforms
         self.task_type = task_type
+
+        if self.channels is not None and self.user_transforms is not None:
+            raise RuntimeError("Channels and User Transforms cannot be set at the same time. User Transforms must handle channel expansion, if necessary.")
 
     def set_epoch(self, idx: int):
         self.current_epoch = idx
@@ -172,6 +177,18 @@ class DeepRockDataset(SimpleDataset):
                     items[1],
                 )
                 meta["points"] = points
+        # User Transforms enable computing attributes to fill input channels
+        if self.user_transforms is not None:
+            if "points" in meta: # Crops Batch
+                items = (
+                    np.stack([self.user_transforms(crop) for crop in items[0]], axis=0),
+                    items[1],
+                )
+            else:
+                items = (
+                    self.user_transforms(items[0]),
+                    items[1],
+                )
         if self.norm is not None:
             items = (
                 self._norm(items[0]),
@@ -230,6 +247,7 @@ class DeepRockDataModule(L.LightningDataModule):
         dataset: str,
         crop_size: Optional[Tuple[int, int]] = None,
         model_resolution: Optional[int] = None,
+        user_transforms: Optional[Callable] = None,
         norm: Optional[Literal["znorm", "clipnorm"]] = None,
         domain_norm: List[Tuple[int, int]] = None,
         channels: int = 3,
@@ -244,6 +262,7 @@ class DeepRockDataModule(L.LightningDataModule):
         self.dataset = self.check_dataset(dataset)
         self.crop_size = crop_size
         self.model_resolution = model_resolution
+        self.user_transforms = user_transforms
         self.norm = norm
         self.domain_norm = domain_norm
         self.channels = channels
@@ -266,7 +285,8 @@ class DeepRockDataModule(L.LightningDataModule):
         return DataLoader(
             self.train_dataset,
             batch_size=self.batch_size,
-            num_workers=torch.get_num_threads(),
+            num_workers=10,
+            persistent_workers=True,
             collate_fn=collate_fn,
             drop_last=True,
             shuffle=True,
@@ -275,8 +295,9 @@ class DeepRockDataModule(L.LightningDataModule):
     def val_dataloader(self):
         return DataLoader(
             self.val_dataset,
-            batch_size=self.batch_size if self.crop_size is None else 1,
-            num_workers=torch.get_num_threads(),
+            batch_size=self.batch_size if self.val_dataset.crop_size is None else 1,
+            num_workers=10,
+            persistent_workers=True,
             collate_fn=collate_fn,
             drop_last=False,
             shuffle=False,
@@ -286,7 +307,8 @@ class DeepRockDataModule(L.LightningDataModule):
         return DataLoader(
             self.test_dataset,
             batch_size=self.eval_batch_size,
-            num_workers=torch.get_num_threads(),
+            num_workers=10,
+            persistent_workers=True,
             collate_fn=collate_fn,
             drop_last=False,
             shuffle=False,
@@ -326,6 +348,7 @@ class DeepRockDataModule(L.LightningDataModule):
             crop_size=self.crop_size,
             model_resolution=self.model_resolution,
             target_size=dataset_config.get("target_size"),
+            user_transforms=self.user_transforms,
             norm=self.norm,
             domain_norm=self.domain_norm,
             channels=self.channels,
@@ -375,4 +398,4 @@ def collate_fn(samples_list):
         for k, v in sample[2].items():
             metatadata[k].append(v)
 
-    return (torch.stack(data), torch.stack(label), metatadata)
+    return (torch.stack(data), torch.stack(label), dict(metatadata))
