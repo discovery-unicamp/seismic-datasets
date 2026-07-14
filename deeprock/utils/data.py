@@ -138,6 +138,8 @@ class NumpyPatchReader(_Reader):
         patch_size: Optional[Tuple[int, int]] = None,
         patch_stride: Optional[Tuple[int, int]] = None,
         norm: Optional[Literal["min-max", "z-score"]] = None,
+        crop_h: Optional[Tuple[int, int]] = None,
+        crop_w: Optional[Tuple[int, int]] = None,
     ):
         """Load patches from a structured directory like 'path/{panel}/{rows}_{cols}.npy'.
         If patch_size is provided, each file will be treated as a grid of patches of the specified size,
@@ -163,6 +165,12 @@ class NumpyPatchReader(_Reader):
                 The required statistics for normalization (mean and std for z-score, min and max for min-max)
                 will be read from a .stats.json file located in the same directory as the .npy files.
                 By default None, which means no normalization is applied.
+        crop_h : Optional[Tuple[int, int]], optional
+            If provided, the reader will crop each file along the height dimension before extracting patches.
+            The tuple should specify the start and end indices for cropping. By default None, which means no cropping is applied.
+        crop_w : Optional[Tuple[int, int]], optional
+            If provided, the reader will crop each file along the width dimension before extracting patches.
+            The tuple should specify the start and end indices for cropping. By default None, which means no cropping is applied.
         Raises
         ------
         NotADirectoryError
@@ -181,12 +189,20 @@ class NumpyPatchReader(_Reader):
         self.norm = norm
         self.patch_size = patch_size
         self.patch_stride = patch_stride if patch_stride is not None else patch_size
+        self.crop_h = crop_h
+        self.crop_w = crop_w
         patches = None
         if self.patch_size is not None:
             patches = []
             for f in self.files:
                 rows, cols = f.stem.split("_")
                 rows, cols = int(rows), int(cols)
+                if self.crop_h is not None:
+                    h_start, h_end = self.crop_h
+                    rows = min(rows, h_end) - max(0, h_start)
+                if self.crop_w is not None:
+                    w_start, w_end = self.crop_w
+                    cols = min(cols, w_end) - max(0, w_start)
                 row_patches = ((rows - self.patch_size[0]) // self.patch_stride[0]) + 1
                 col_patches = ((cols - self.patch_size[1]) // self.patch_stride[1]) + 1
                 patches.append(row_patches * col_patches)
@@ -212,6 +228,13 @@ class NumpyPatchReader(_Reader):
         p = self.files[file_index]
 
         data = np.load(p.as_posix())
+
+        if self.crop_h is not None:
+            h_start, h_end = self.crop_h
+            data = data[max(0, h_start) : min(data.shape[0], h_end), :]
+        if self.crop_w is not None:
+            w_start, w_end = self.crop_w
+            data = data[:, max(0, w_start) : min(data.shape[1], w_end)]
 
         if patch_index is not None:
             rows, cols = p.stem.split("_")
