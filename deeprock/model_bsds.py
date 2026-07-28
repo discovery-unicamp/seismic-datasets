@@ -296,6 +296,7 @@ class DeepRockModel(L.LightningModule):
                     prog_bar=False,
                     logger=True,
                     sync_dist=True,  # Add sync_dist parameter and set always true
+                    batch_size=len(y),
                 )
 
         loss = self._loss_func(y_hat, y)
@@ -308,6 +309,7 @@ class DeepRockModel(L.LightningModule):
             prog_bar=True,
             logger=True,
             sync_dist=True,  # Add sync_dist parameter and set always true
+            batch_size=len(y),
         )
 
         if step_name == "train":
@@ -323,6 +325,7 @@ class DeepRockModel(L.LightningModule):
                 prog_bar=False,
                 logger=True,
                 sync_dist=True,  # Add sync_dist parameter and set always true
+                batch_size=len(y),
             )
 
         return loss
