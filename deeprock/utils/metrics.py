@@ -266,6 +266,99 @@ def search_best_threshold(
 
 
 @torch.no_grad()
+def compute_binary_ods_ois_metrics(
+    logits: torch.Tensor,
+    targets: torch.Tensor,
+    apply_sigmoid: bool = True,
+    n_thresholds: int = 100,
+    device: Optional[str] = None,
+    chunk_size: int = 64,
+) -> Dict[str, float]:
+    """Compute binary ODS/OIS from a threshold sweep over masks.
+
+    This is not BSDS boundary matching. ODS is the best dataset-level F1/Dice
+    over thresholds; OIS is the average best F1/Dice per sample.
+    """
+    if n_thresholds <= 0:
+        raise ValueError("n_thresholds must be greater than 0")
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be greater than 0")
+
+    if logits.ndim == 4 and logits.shape[1] == 1:
+        logits = logits.squeeze(1)
+    if targets.ndim == 4 and targets.shape[1] == 1:
+        targets = targets.squeeze(1)
+
+    if logits.shape[0] != targets.shape[0]:
+        raise ValueError(
+            "logits and targets must have the same number of samples "
+            f"({logits.shape[0]} != {targets.shape[0]})"
+        )
+
+    metric_device = torch.device(device) if device is not None else logits.device
+    probs = (torch.sigmoid(logits) if apply_sigmoid else logits).clamp(0.0, 1.0)
+    targets = targets > 0.5
+    global_tp = torch.zeros((n_thresholds,), device=metric_device, dtype=torch.float64)
+    global_fp = torch.zeros((n_thresholds,), device=metric_device, dtype=torch.float64)
+    global_fn = torch.zeros((n_thresholds,), device=metric_device, dtype=torch.float64)
+    ois_sum = torch.zeros((), device=metric_device, dtype=torch.float64)
+    ois_n = 0
+    eps = 1e-6
+
+    for start in range(0, probs.shape[0], chunk_size):
+        stop = min(start + chunk_size, probs.shape[0])
+        chunk_probs = probs[start:stop].reshape(stop - start, -1)
+        chunk_targets = targets[start:stop].reshape(stop - start, -1)
+        chunk_probs = chunk_probs.to(metric_device, dtype=torch.float32)
+        chunk_targets = chunk_targets.to(metric_device)
+
+        bin_idx = torch.clamp(
+            (chunk_probs * float(n_thresholds)).to(dtype=torch.long),
+            min=0,
+            max=n_thresholds - 1,
+        )
+        pos_weights = chunk_targets.to(dtype=torch.float64)
+        neg_weights = (~chunk_targets).to(dtype=torch.float64)
+        pos_hist = torch.zeros(
+            (stop - start, n_thresholds), device=metric_device, dtype=torch.float64
+        )
+        neg_hist = torch.zeros_like(pos_hist)
+        pos_hist.scatter_add_(dim=1, index=bin_idx, src=pos_weights)
+        neg_hist.scatter_add_(dim=1, index=bin_idx, src=neg_weights)
+
+        total_pos = pos_hist.sum(dim=1, keepdim=True)
+        total_neg = neg_hist.sum(dim=1, keepdim=True)
+        cum_pos_le = torch.cumsum(pos_hist, dim=1)
+        cum_neg_le = torch.cumsum(neg_hist, dim=1)
+        tp = total_pos - cum_pos_le
+        fp = total_neg - cum_neg_le
+        fn = cum_pos_le
+
+        f1 = (2.0 * tp) / (2.0 * tp + fp + fn + eps)
+        f1 = torch.where(total_pos > 0.0, f1, torch.zeros_like(f1))
+
+        ois_sum += f1.max(dim=1).values.sum()
+        ois_n += stop - start
+        global_tp += tp.sum(dim=0)
+        global_fp += fp.sum(dim=0)
+        global_fn += fn.sum(dim=0)
+
+    if ois_n == 0:
+        return {"ods": 0.0, "ois": 0.0, "ods_threshold": 0.0}
+
+    ods_f1 = (2.0 * global_tp) / (2.0 * global_tp + global_fp + global_fn + eps)
+    ods, ods_idx = torch.max(ods_f1, dim=0)
+    ods_threshold = (ods_idx.to(torch.float64) + 1.0) / float(n_thresholds)
+    ois = ois_sum / float(ois_n)
+
+    return {
+        "ods": float(ods.item()),
+        "ois": float(ois.item()),
+        "ods_threshold": float(ods_threshold.item()),
+    }
+
+
+@torch.no_grad()
 def compute_binary_segmentation_metrics(
     logits: torch.Tensor,
     targets: torch.Tensor,
