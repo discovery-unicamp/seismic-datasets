@@ -158,6 +158,7 @@ def benchmark(
     drop_last_train: bool = True,
     progress_bar_refresh_rate: Optional[int] = 1,
     skip_completed: bool = False,
+    dry_run: bool = False,
 ):
     if max_steps is None and epochs is None:
         raise ValueError("Either num_steps or epochs must be provided!")
@@ -166,6 +167,10 @@ def benchmark(
     if max_steps is not None and epochs is not None:
         raise ValueError(
             "num_steps and epochs are mutually exclusive! Please provide only one of them."
+        )
+    if norm not in ["clipnorm", "znorm", None]:
+        raise ValueError(
+            "Invalid normalization. 'norm' can only be one of ['clipnorm', 'znorm', None]"
         )
 
     # Cast to Path objects
@@ -262,6 +267,10 @@ def benchmark(
         test_metrics=deeprock_task.test_metrics,
         optimizer=optimizer,
     )
+
+    # Dry run only checks model instantiation and compatibility with input
+    if dry_run:
+        return
 
     logs_dir = Path(logs_dir) / os.path.join(*task.lower().split(":"))
     ckpt_dir = logs_dir / str(execution_id) / "checkpoints"
