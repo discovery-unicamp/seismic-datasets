@@ -582,9 +582,10 @@ class BSDSInference(DeepRockModel):
             )
 
             # AUPRC over the pooled (ODS) precision-recall curve.
-            recall_sorted, order = torch.sort(recall_curve)
-            precision_sorted = precision_curve[order]
-            auprc = torch.trapezoid(precision_sorted, recall_sorted)
+            # follows https://github.com/Lightning-AI/torchmetrics/blob/master/src/torchmetrics/functional/classification/average_precision.py#L72
+            precision_curve = torch.cat([precision_curve, torch.ones(1, dtype=precision_curve.dtype, device=precision_curve.device)])
+            recall_curve = torch.cat([recall_curve, torch.zeros(1, dtype=recall_curve.dtype, device=recall_curve.device)])
+            auprc = -torch.sum((recall_curve[1:] - recall_curve[:-1]) * precision_curve[:-1])
 
             epoch_bsds_metrics = {
                 "epoch_test_bsds_ods": f1_curve[ods_idx],
