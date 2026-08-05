@@ -21,7 +21,7 @@ THEBE_ORIGINAL_PANEL_SHAPE: Tuple[int, int] = (1537, 3174)
 THEBE_BSDS_UPPER_BOUND: int = 800
 THEBE_BSDS_LOWER_BOUND: int = 1300
 THEBE_BSDS_SCALEFACTOR: float = 3.0
-THEBE_BSDS_N_THRESHOLDS: int = 99
+THEBE_BSDS_N_THRESHOLDS: int = 100
 THEBE_BSDS_MAX_DIST: float = 0.0075
 
 
@@ -199,6 +199,9 @@ def bsds_inference(
     y_hat = y_hat[..., upper_bound:lower_bound, :]
     y = y[..., upper_bound:lower_bound, :]
 
+    ret_y_hat = y_hat
+    ret_y = y
+
     if scale_factor != 1.0:
         out_h = max(1, int(y_hat.shape[-2] / scale_factor))
         out_w = max(1, int(y_hat.shape[-1] / scale_factor))
@@ -315,9 +318,10 @@ def bsds_inference(
     ois = 2.0 * precision_ois * recall_ois / (precision_ois + recall_ois + eps)
 
     # ---- AUPRC: trapezoidal area under the pooled (ODS) precision-recall curve.
-    recall_sorted, order = torch.sort(recall_curve)
-    precision_sorted = precision_curve[order]
-    auprc = torch.trapezoid(precision_sorted, recall_sorted)
+    # follows https://github.com/Lightning-AI/torchmetrics/blob/master/src/torchmetrics/functional/classification/average_precision.py#L72
+    precision_curve = torch.cat([precision_curve, torch.ones(1, dtype=precision_curve.dtype, device=precision_curve.device)])
+    recall_curve = torch.cat([recall_curve, torch.zeros(1, dtype=recall_curve.dtype, device=recall_curve.device)])
+    auprc = -torch.sum((recall_curve[1:] - recall_curve[:-1]) * precision_curve[:-1])
 
     metrics = {
         "bsds_ods": ods,
@@ -342,7 +346,7 @@ def bsds_inference(
         sum_p_best=sum_p_best,
     )
 
-    return y_hat.float(), y.long(), metrics, batch_state
+    return ret_y_hat.float(), ret_y.long(), metrics, batch_state
 
 
 class BSDSInference(DeepRockModel):

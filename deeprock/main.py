@@ -23,6 +23,7 @@ from deeprock.tasks import (
     SuperResolutionTask,
 )
 from deeprock.model import DeepRockModel
+from deeprock.model_bsds import BSDSInference
 from deeprock.prediction_heads.linear import LinearSegmentationHead
 from deeprock.prediction_heads.mlp import MLPSegmentationHead
 from deeprock.prediction_heads.aspp import DeepLabV3ASPP
@@ -255,7 +256,8 @@ def benchmark(
     if isinstance(learning_rate, list):
         learning_rate = tuple(learning_rate)  # type: ignore
 
-    model = DeepRockModel(
+    model_cls = BSDSInference if task == "faults:thebe" else DeepRockModel
+    model = model_cls(
         backbone=backbone,
         prediction_head=prediction_head,
         adapter=backbone_adapter,

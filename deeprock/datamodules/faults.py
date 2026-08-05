@@ -11,7 +11,7 @@ class FaultsDataModule(DeepRockDataModule):
             "partition": "partition_method_predefined",
             "readers": {
                 "train": ((NumpyPatchReader, dict()), (NumpyPatchReader, dict())),
-                "test": ((NumpyPatchReader, dict(crop_h=(800, 1300))), (NumpyPatchReader, dict(crop_h=(800, 1300)))),
+                "test": ((NumpyPatchReader, dict()), (NumpyPatchReader, dict())),
                 "val": ((NumpyPatchReader, dict()), (NumpyPatchReader, dict())),
             },
             "data_transforms": TransformPipeline([CastTo("float32")]),
