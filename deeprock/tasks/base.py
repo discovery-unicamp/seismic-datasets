@@ -2,6 +2,7 @@ from pathlib import Path
 import json
 import os
 from typing import List, Union
+from lightning.pytorch.loggers.logger import Logger
 
 import numpy as np
 from torchmetrics import (
@@ -192,7 +193,7 @@ class BinaryTask(DeepRockTask):
             accelerator=accelerator,
             devices=devices,
             precision=precision,
-            logger=False,
+            logger=NullLogger(),
             **additional_trainer_args,
         )  # type: ignore
         thresholds = np.round(np.linspace(0.05, 0.95, 19), decimals=3)
@@ -349,3 +350,23 @@ class SegmentationTask(DeepRockTask):
             for average in ["macro", "micro", "weighted"]
         }
         return {**mious, **f1_scores}
+
+
+class NullLogger(Logger):
+    @property
+    def name(self):
+        return "null"
+
+    @property
+    def version(self):
+        return "0"
+
+    @property
+    def experiment(self):
+        return None
+
+    def log_metrics(self, metrics, step):
+        pass
+
+    def log_hyperparams(self, params):
+        pass
