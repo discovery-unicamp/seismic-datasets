@@ -1,8 +1,21 @@
+import sys
+import os
+import json
+import importlib
+from datetime import datetime
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple, Callable
+from pathlib import Path
+import time
+import multiprocessing as mp
+from concurrent.futures import ProcessPoolExecutor
+
 
 import torch
 import torch.nn.functional as F
+import numpy as np
+from minerva.utils.typing import PathLike
+
 
 from deeprock.model import DeepRockModel
 
@@ -382,6 +395,7 @@ class BSDSInference(DeepRockModel):
         scale_factor: float = THEBE_BSDS_SCALEFACTOR,
         n_thresholds: int = THEBE_BSDS_N_THRESHOLDS,
         max_dist: float = THEBE_BSDS_MAX_DIST,
+        bsds_path: PathLike = None,
         **kwargs: Any,
     ):
         """
@@ -413,6 +427,8 @@ class BSDSInference(DeepRockModel):
         # Running totals of BSDSBatchState across the current test epoch;
         # lazily created on the first test batch, reset once consumed.
         self._bsds_epoch_state: Optional[Dict[str, torch.Tensor]] = None
+        self.bsds_path = bsds_path
+        self.cached_results = {}
 
     def on_test_epoch_start(self):
         self._bsds_epoch_state = None
@@ -478,6 +494,8 @@ class BSDSInference(DeepRockModel):
                 max_dist=self.max_dist,
             )
             self._accumulate_bsds_epoch_state(bsds_batch_state)
+            if self.bsds_path is not None:
+                self.cached_results[batch_idx] = (y_hat[0, 0].detach().cpu().numpy(), y[0, 0].detach().cpu().numpy())
 
         loss = self._loss_func(y_hat, y)
 
@@ -607,6 +625,276 @@ class BSDSInference(DeepRockModel):
                 )
 
             self._bsds_epoch_state = None
+        if self.bsds_path is not None:
+            try:
+                _load_an_evaluate_boundaries(self.bsds_path) # load lib test
+                start_time = time.perf_counter()
+                ctx = mp.get_context("spawn")
+                thresholds = np.linspace(
+                    1.0 / float(self.n_thresholds + 1),
+                    float(self.n_thresholds) / float(self.n_thresholds + 1),
+                    int(self.n_thresholds),
+                )
 
+                tasks = [
+                    (
+                        idx,
+                        self.cached_results[idx][0],
+                        self.cached_results[idx][1],
+                        thresholds,
+                        self.bsds_path,
+                        self.scale_factor,
+                        self.max_dist,
+                    )
+                    for idx in self.cached_results
+                ]
+                
+                
+                
+                print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] Running original BSDS may take approximately 15 minutes")
+                with ProcessPoolExecutor(
+                    max_workers=min(torch.get_num_threads(), len(tasks)),
+                    mp_context=ctx,
+                ) as executor:
+                    results = list(executor.map(bsds_worker, tasks))
+                per_sample = {}
+                best = {
+                    "count_p": 0.0,
+                    "sum_p": 0.0,
+                    "count_r": 0.0,
+                    "sum_r": 0.0,
+                }
+                overall = {
+                    "count_p": np.zeros(self.n_thresholds, dtype=np.float64),
+                    "sum_p": np.zeros(self.n_thresholds, dtype=np.float64),
+                    "count_r": np.zeros(self.n_thresholds, dtype=np.float64),
+                    "sum_r": np.zeros(self.n_thresholds, dtype=np.float64),
+                }
+
+                for r in results:
+
+                    overall["count_r"] += r["count_r"]
+                    overall["sum_r"] += r["sum_r"]
+                    overall["count_p"] += r["count_p"]
+                    overall["sum_p"] += r["sum_p"]
+
+                    b = r["best_idx"]
+
+                    best["count_r"] += r["count_r"][b]
+                    best["sum_r"] += r["sum_r"][b]
+                    best["count_p"] += r["count_p"][b]
+                    best["sum_p"] += r["sum_p"][b]
+
+                    per_sample[r["idx"]] = {
+                        "ods": float(r["f1"][b]),
+                        "ods_threshold": float(thresholds[b]),
+                        "precision_at_ods": float(r["prec"][b]),
+                        "recall_at_ods": float(r["rec"][b]),
+                        "auprc": float(r["auprc"]),
+                        "elapsed_seconds": float(r["elapsed"]),
+                    }
+
+
+        
+                rec_overall, prec_overall, f1_overall = _compute_rec_prec_f1(
+                    overall["count_r"],
+                    overall["sum_r"],
+                    overall["count_p"],
+                    overall["sum_p"],
+                )
+                ods_idx = int(np.argmax(f1_overall))
+                rec_best, prec_best, f1_best = _compute_rec_prec_f1(
+                    np.asarray(best["count_r"], dtype=np.float64),
+                    np.asarray(best["sum_r"], dtype=np.float64),
+                    np.asarray(best["count_p"], dtype=np.float64),
+                    np.asarray(best["sum_p"], dtype=np.float64),
+                )
+                # AUPRC over the pooled (ODS) precision-recall curve.
+                # follows https://github.com/Lightning-AI/torchmetrics/blob/master/src/torchmetrics/functional/classification/average_precision.py#L72
+                precision_curve = np.concatenate([prec_overall, [1]])
+                recall_curve = np.concatenate([rec_overall, [0]])
+                auprc = -np.sum((recall_curve[1:] - recall_curve[:-1]) * precision_curve[:-1])
+                with open(os.path.join(self.logger.log_dir, "bsds_original.json"), "w") as f:
+                    json.dump(
+                        {
+                            "ods": float(f1_overall[ods_idx]),
+                            "ods_threshold": float(thresholds[ods_idx]),
+                            "precision_at_ods": float(prec_overall[ods_idx]),
+                            "recall_at_ods": float(rec_overall[ods_idx]),
+                            "ois": float(f1_best),
+                            "precision_at_ois": float(prec_best),
+                            "recall_at_ois": float(rec_best),
+                            "auprc": float(auprc),
+                            "n_panels": len(self.cached_results),
+                            "elapsed_seconds": float(time.perf_counter() - start_time),
+                            "per_sample": dict(sorted(per_sample.items()))
+                        },
+                        f,
+                        indent=4,
+                    )
+            except Exception as e:
+                print(f"Original BSDS eval skipped - {e}")
         super().on_test_epoch_end()
 
+
+def bsds_worker(args):
+    return bsds_inference_original(*args)
+
+
+def bsds_inference_original(
+    idx: int,
+    prob: np.ndarray,
+    gt: np.ndarray,
+    thresholds: np.ndarray,
+    eval_boundaries: str,
+    scale_factor: float,
+    max_dist: float,
+) -> dict[str, Any]:
+
+    start_time = time.perf_counter()
+
+    evaluate_boundaries, _ = _load_an_evaluate_boundaries(eval_boundaries)
+
+    if scale_factor != 1.0:
+        import cv2
+        out_h = max(1, int(prob.shape[0] / scale_factor))
+        out_w = max(1, int(prob.shape[1] / scale_factor))
+
+        prob = cv2.resize(
+            prob.astype(np.float32, copy=False),
+            (out_w, out_h),
+        )
+
+        gt = cv2.resize(
+            gt.astype(np.float32, copy=False),
+            (out_w, out_h),
+        )
+
+    prob = np.clip(prob, 0.0, 1.0).astype(np.float32, copy=False)
+    gt = (gt > 0.5).astype(np.float32, copy=False)
+
+    count_r, sum_r, count_p, sum_p, _ = evaluate_boundaries(
+        prob,
+        gt,
+        thresholds=thresholds,
+        max_dist=float(max_dist),
+        apply_thinning=False,
+    )
+
+    count_r = np.asarray(count_r, dtype=np.float64)
+    sum_r = np.asarray(sum_r, dtype=np.float64)
+    count_p = np.asarray(count_p, dtype=np.float64)
+    sum_p = np.asarray(sum_p, dtype=np.float64)
+
+    rec, prec, f1 = _compute_rec_prec_f1(
+        count_r,
+        sum_r,
+        count_p,
+        sum_p,
+    )
+
+    best_idx = int(np.argmax(f1))
+
+    precision_curve = np.concatenate([prec, [1]])
+    recall_curve = np.concatenate([rec, [0]])
+
+    auprc = -np.sum(
+        (recall_curve[1:] - recall_curve[:-1])
+        * precision_curve[:-1]
+    )
+
+    return {
+        "idx": idx,
+        "count_r": count_r,
+        "sum_r": sum_r,
+        "count_p": count_p,
+        "sum_p": sum_p,
+        "best_idx": best_idx,
+        "prec": prec,
+        "rec": rec,
+        "f1": f1,
+        "auprc": auprc,
+        "elapsed": time.perf_counter() - start_time,
+    }
+
+
+def _compute_rec_prec_f1(
+    count_r: np.ndarray,
+    sum_r: np.ndarray,
+    count_p: np.ndarray,
+    sum_p: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    rec = count_r / (sum_r + (sum_r == 0))
+    prec = count_p / (sum_p + (sum_p == 0))
+    f1 = 2.0 * prec * rec / (prec + rec + ((prec + rec) == 0))
+    return rec, prec, f1
+
+
+def _load_an_evaluate_boundaries(
+    pybsds_path: Path | None,
+) -> tuple[
+    Callable[..., tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
+    str,
+]:
+    errors: list[str] = []
+    for candidate in _candidate_pybsds_paths(pybsds_path):
+        candidate = candidate.resolve()
+        if not (candidate / "bsds" / "evaluate_boundaries.py").exists():
+            errors.append(f"{candidate}: missing bsds/evaluate_boundaries.py")
+            continue
+        if not list((candidate / "bsds").glob("correspond_pixels*.so")):
+            errors.append(f"{candidate}: compiled correspond_pixels extension not found")
+            continue
+        try:
+            candidate_str = str(candidate)
+            if candidate_str not in sys.path:
+                sys.path.insert(0, candidate_str)
+            for module_name in (
+                "bsds.evaluate_boundaries",
+                "bsds.correspond_pixels",
+                "bsds",
+            ):
+                sys.modules.pop(module_name, None)
+            module = importlib.import_module("bsds.evaluate_boundaries")
+            return module.evaluate_boundaries, candidate_str
+        except Exception as exc:
+            errors.append(f"{candidate}: {exc}")
+
+    detail = "; ".join(errors) if errors else "no candidate paths were checked"
+    raise RuntimeError(
+        "BSDS evaluation requires the paper's compiled py-bsds500 backend. "
+        "Prepare it with `python deeprock/utils/setup_an_pybsds500.py`, "
+        "or pass --bsds_pybsds_path pointing to CNNforFaultInterpretation/py-bsds500, "
+        "or set AN_PYBSDS500_PATH. "
+        f"Load errors: {detail}"
+    )
+
+
+def _candidate_pybsds_paths(pybsds_path: Path | None) -> list[Path]:
+    repo_root = Path(__file__).resolve().parents[2]
+    values: list[Path | str | None] = [
+        pybsds_path,
+        os.environ.get("AN_PYBSDS500_PATH"),
+        repo_root
+        / ".cache"
+        / "an_pybsds500"
+        / "CNNforFaultInterpretation"
+        / "py-bsds500",
+        repo_root / ".cache" / "an_pybsds500" / "py-bsds500",
+        repo_root / "third_party" / "CNNforFaultInterpretation" / "py-bsds500",
+        repo_root / "third_party" / "an_pybsds500" / "py-bsds500",
+    ]
+
+    candidates: list[Path] = []
+    for value in values:
+        if value in (None, ""):
+            continue
+        path = Path(value).expanduser()
+        for candidate in (
+            path,
+            path / "py-bsds500",
+            path / "CNNforFaultInterpretation" / "py-bsds500",
+        ):
+            if candidate not in candidates:
+                candidates.append(candidate)
+    return candidates

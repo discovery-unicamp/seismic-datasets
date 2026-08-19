@@ -160,6 +160,7 @@ def benchmark(
     progress_bar_refresh_rate: Optional[int] = 1,
     skip_completed: bool = False,
     dry_run: bool = False,
+    bsds_path: PathLike = None,
 ):
     if max_steps is None and epochs is None:
         raise ValueError("Either num_steps or epochs must be provided!")
@@ -268,6 +269,7 @@ def benchmark(
         val_metrics=deeprock_task.val_metrics,
         test_metrics=deeprock_task.test_metrics,
         optimizer=optimizer,
+        bsds_path=bsds_path,
     )
 
     # Dry run only checks model instantiation and compatibility with input

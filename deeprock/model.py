@@ -4,9 +4,6 @@ import lightning as L
 
 import torch
 from torchmetrics import Metric, MeanMetric
-from minerva.models.loaders import LoadableModule
-
-from minerva.models.nets import SimpleSupervisedModel
 
 
 class DeepRockModel(L.LightningModule):
@@ -28,6 +25,7 @@ class DeepRockModel(L.LightningModule):
         optimizer_kwargs: Optional[Dict[str, Any]] = None,
         lr_scheduler: Optional[type] = None,
         lr_scheduler_kwargs: Optional[Dict[str, Any]] = None,
+        **kwargs: Any,
     ):
         """
         Initializes the supervised model with training components and configs.
