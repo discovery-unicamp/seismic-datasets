@@ -110,16 +110,27 @@ def checkpointing_callbacks(ckpt_path: Path):
 
 def locate_checkpoints(ckpt_dir: Path):
     best_val_ckpt = None
+    best_val_timestamp = 0
     best_train_ckpt = None
+    best_train_timestamp = 0
     last_ckpt = None
+    last_timestamp = 0
+    
 
     for ckpt in ckpt_dir.glob("*.ckpt"):
+        ckpt_timestamp = os.path.getmtime(ckpt)
         if "best-val" in ckpt.name:
-            best_val_ckpt = ckpt
+            if ckpt_timestamp > best_val_timestamp:
+                best_val_ckpt = ckpt
+                best_val_timestamp = ckpt_timestamp
         elif "best-train" in ckpt.name:
-            best_train_ckpt = ckpt
+            if ckpt_timestamp > best_train_timestamp:
+                best_train_ckpt = ckpt
+                best_train_timestamp = ckpt_timestamp
         elif "last" in ckpt.name:
-            last_ckpt = ckpt
+            if ckpt_timestamp > last_timestamp:
+                last_ckpt = ckpt
+                last_timestamp = ckpt_timestamp
 
     return best_val_ckpt, best_train_ckpt, last_ckpt
 
