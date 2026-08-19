@@ -64,7 +64,14 @@ PREDICTION_HEADS: Dict[str, Callable[..., nn.Module]] = {
 
 
 @contextmanager
-def mark_done(done_file: str):
+def mark_done(done_file: Path):
+    """Context manager that writes a timestamp to a marker file upon successful execution.
+
+    Parameters
+    ----------
+    done_file : Path
+        Path to the marker file created when the enclosed block exits without exceptions.
+    """
     try:
         yield
     except Exception:
@@ -76,7 +83,24 @@ def mark_done(done_file: str):
             f.write(now)
 
 
-def checkpointing_callbacks(ckpt_path: Path):
+def checkpointing_callbacks(ckpt_path: Path) -> Tuple[ModelCheckpoint, ModelCheckpoint, ModelCheckpoint]:
+    """Create standard PyTorch Lightning model checkpoint callbacks.
+
+    Configures three checkpoints:
+    1. Best validation loss (`best-val-*`)
+    2. Best training loss (`best-train-*`)
+    3. Last checkpoint (`last.ckpt`)
+
+    Parameters
+    ----------
+    ckpt_path : Path
+        Directory where checkpoint files will be written.
+
+    Returns
+    -------
+    Tuple[ModelCheckpoint, ModelCheckpoint, ModelCheckpoint]
+        Validation, training, and last checkpoint callbacks.
+    """
     checkpoint_val = ModelCheckpoint(
         dirpath=ckpt_path,
         filename="best-val-{epoch:02d}-{step:02d}-{val_loss:.4f}",
@@ -108,14 +132,25 @@ def checkpointing_callbacks(ckpt_path: Path):
     return checkpoint_val, checkpoint_train, checkpoint_last
 
 
-def locate_checkpoints(ckpt_dir: Path):
+def locate_checkpoints(ckpt_dir: Path) -> Tuple[Optional[Path], Optional[Path], Optional[Path]]:
+    """Locate the latest best-val, best-train, and last checkpoint files in a directory.
+
+    Parameters
+    ----------
+    ckpt_dir : Path
+        Directory containing ``.ckpt`` files.
+
+    Returns
+    -------
+    Tuple[Optional[Path], Optional[Path], Optional[Path]]
+        Paths to ``(best_val_ckpt, best_train_ckpt, last_ckpt)``.
+    """
     best_val_ckpt = None
     best_val_timestamp = 0
     best_train_ckpt = None
     best_train_timestamp = 0
     last_ckpt = None
     last_timestamp = 0
-    
 
     for ckpt in ckpt_dir.glob("*.ckpt"):
         ckpt_timestamp = os.path.getmtime(ckpt)
@@ -173,6 +208,147 @@ def benchmark(
     dry_run: bool = False,
     bsds_path: PathLike = None,
 ):
+    """Benchmark a neural network backbone on a seismic downstream task.
+
+    This function serves as the primary entrypoint to the DeepRock library.
+    It manages the end-to-end evaluation pipeline: dataset setup, meta-tensor
+    shape verification, backbone feature adaptation, prediction head initialization,
+    PyTorch Lightning model training, threshold search for binary tasks, and
+    multi-metric test set evaluation.
+
+    Parameters
+    ----------
+    backbone : nn.Module
+        The feature extractor neural network to be evaluated (e.g., CNN, ViT,
+        Foundation Model).
+    task : str
+        The benchmark task identifier. Must be one of the registered tasks in
+        ``deeprock.main.TASKS``:
+        - ``"binary_channel_identification:cigChannel"``
+        - ``"channel_identification:cigChannel"``
+        - ``"facies:aicrowd_seamai"``
+        - ``"faults:thebe"``
+        - ``"salt:tgs"``
+        - ``"seismic_attribute_computation:F3:envelope"``
+        - ``"seismic_attribute_computation:F3:semblance"``
+        - ``"super_resolution:seismic_super_resolution"``
+    data_dir : PathLike
+        Root directory containing the processed DeepRock dataset folders.
+    logs_dir : PathLike
+        Base directory where training logs, checkpoints, metrics CSV files,
+        and evaluation artifacts will be stored.
+    prediction_head : {"linear", "mlp", "aspp", "pup"} or nn.Module, default="linear"
+        Prediction head to attach to the backbone. Predefined choices are:
+        - ``"linear"``: :class:`~deeprock.prediction_heads.linear.LinearSegmentationHead`
+        - ``"mlp"``: :class:`~deeprock.prediction_heads.mlp.MLPSegmentationHead`
+        - ``"aspp"``: :class:`~deeprock.prediction_heads.aspp.DeepLabV3ASPP`
+        - ``"pup"``: :class:`~deeprock.prediction_heads.setr_pup.SETR_PUP`
+        Alternatively, a custom ``nn.Module`` instance can be provided.
+    backbone_adapter : Callable, optional
+        Adapter function with signature ``adapter(backbone, x, task_type) -> Tensor``
+        that transforms backbone internal representations into spatial feature maps
+        ``[B, C, H_feat, W_feat]``. Required for Vision Transformers (e.g.,
+        :func:`~deeprock.adapters.vit.vit_adapter`). If ``None``, ``backbone(x)`` is used.
+    epochs : int, optional
+        Maximum number of training epochs. Mutually exclusive with ``max_steps``.
+    max_steps : int, optional
+        Maximum number of training iterations (steps). Mutually exclusive with ``epochs``.
+    learning_rate : float or Tuple[float, float], default=1e-4
+        Learning rate for optimization. If a single float is given, it applies to both
+        backbone and head. If a tuple ``(lr_backbone, lr_head)`` is provided, different
+        rates are applied.
+    freeze_backbone : bool, default=False
+        If ``True``, sets the backbone learning rate to 0 and freezes all backbone
+        parameters (linear probing mode).
+    optimizer : type, default=torch.optim.Adam
+        Optimizer class to instantiate during training (e.g., ``torch.optim.AdamW``,
+        ``torch.optim.SGD``).
+    norm : {"znorm", "clipnorm", None}, optional
+        Input normalization strategy applied per sample:
+        - ``"znorm"``: Zero-mean and unit-variance normalization.
+        - ``"clipnorm"``: Z-score normalized, clipped to [-10, 10], and rescaled to [0, 1].
+        - ``None``: No instance normalization.
+    domain_norm : List[Tuple[int, int]], optional
+        Optional per-channel global normalization statistics ``[(mean, std), ...]``.
+    model_resolution : int, optional
+        Patch resolution or spatial stride of the backbone (e.g., 14 or 16 for ViTs).
+        Inputs are automatically padded to multiples of this resolution.
+    crop_size : Tuple[int, int], optional
+        Spatial dimensions ``(H, W)`` for random cropping during training and
+        sliding-window patch extraction during evaluation.
+    channels : int, default=3
+        Number of input channels expected by the backbone. Single-channel seismic
+        data will be repeated along the channel dimension to match this value.
+    enforce_interpolation : bool, default=True
+        If ``True``, prediction heads upscale feature maps via bilinear interpolation.
+    accelerator : {"cpu", "gpu"}, default="gpu"
+        Hardware accelerator to use for training and evaluation.
+    devices : str, int, or List[int], default="auto"
+        Device specification for PyTorch Lightning (e.g., ``1``, ``[0]``, ``"auto"``).
+    precision : str, default="32-true"
+        Computation precision (e.g., ``"32-true"``, ``"16-mixed"``, ``"bf16-mixed"``).
+    execution_id : int, default=0
+        Execution seed and folder ID for logging, enabling reproducible multi-run benchmarks.
+    stages : {"train", "evaluate", "train+evaluate"}, default="train+evaluate"
+        Which workflow stages to execute.
+    batch_size : int, optional
+        Override task-default training batch size.
+    eval_batch_size : int, optional
+        Override task-default evaluation batch size.
+    experiment_metadata : str, optional
+        Configuration string (e.g., dumped CLI args) saved as ``config.yaml`` in the run directory.
+    debug_mode : bool, default=False
+        If ``True``, limits training and evaluation to 10 batches for fast pipeline testing.
+    subset_type : {"random", "binary_tree", "first_n", None}, optional
+        Subset sampling strategy for data efficiency / few-shot evaluation.
+    subset_size : int, optional
+        Number of training samples in the subset.
+    subset_kwargs : dict, optional
+        Additional arguments passed to the subset constructor.
+    drop_last_train : bool, default=True
+        Whether to drop the last incomplete training batch.
+    progress_bar_refresh_rate : int, optional, default=1
+        TQDM progress bar refresh interval in steps. Set to ``None`` to disable.
+    skip_completed : bool, default=False
+        If ``True``, skips stages if their completion flag files (``TRAIN_DONE``, ``EVALUATE_DONE``) exist.
+    dry_run : bool, default=False
+        If ``True``, validates model creation and tensor shapes using PyTorch meta-device,
+        returning immediately without training or evaluating.
+    bsds_path : PathLike, optional
+        Custom path for BSDS evaluation tools (used in fault detection).
+
+    Raises
+    ------
+    ValueError
+        If neither or both of ``epochs`` and ``max_steps`` are provided.
+        If an invalid task name or normalization scheme is specified.
+    RuntimeError
+        If the prediction head or adapter is incompatible with the backbone feature dimensions.
+
+    Examples
+    --------
+    >>> import torch
+    >>> from deeprock import benchmark
+    >>> from torchvision.models import resnet18
+    >>>
+    >>> # Evaluate a ResNet backbone on TGS Salt segmentation
+    >>> backbone = resnet18(pretrained=False)
+    >>> backbone.fc = torch.nn.Identity()
+    >>>
+    >>> benchmark(
+    ...     backbone=backbone,
+    ...     task="salt:tgs",
+    ...     data_dir="/datasets/deeprock",
+    ...     logs_dir="./benchmark_results",
+    ...     prediction_head="aspp",
+    ...     epochs=20,
+    ...     learning_rate=1e-4,
+    ...     norm="znorm",
+    ...     channels=3,
+    ...     accelerator="gpu",
+    ...     devices=1,
+    ... )
+    """
     if max_steps is None and epochs is None:
         raise ValueError("Either num_steps or epochs must be provided!")
 
@@ -364,20 +540,48 @@ def benchmark(
 
 
 def train(
-    logs_dir,
-    epochs,
-    max_steps,
-    accelerator,
-    devices,
-    precision,
-    execution_id,
-    debug_mode,
-    progress_bar_refresh_rate,
-    deeprock_task,
-    model,
-    ckpt_dir,
+    logs_dir: Path,
+    epochs: Optional[int],
+    max_steps: Optional[int],
+    accelerator: str,
+    devices: Union[str, int, List[int]],
+    precision: str,
+    execution_id: int,
+    debug_mode: bool,
+    progress_bar_refresh_rate: Optional[int],
+    deeprock_task: DeepRockTask,
+    model: DeepRockModel,
+    ckpt_dir: Path,
 ):
+    """Execute the training and validation phase using PyTorch Lightning.
 
+    Parameters
+    ----------
+    logs_dir : Path
+        Directory where CSV training logs will be written.
+    epochs : int, optional
+        Maximum number of epochs to train.
+    max_steps : int, optional
+        Maximum number of optimization steps to train.
+    accelerator : str
+        Lightning accelerator backend (e.g., ``"gpu"``, ``"cpu"``).
+    devices : str, int, or List[int]
+        Lightning device specification.
+    precision : str
+        Lightning precision flag (e.g., ``"32-true"``, ``"16-mixed"``).
+    execution_id : int
+        Current execution ID for versioning and logging.
+    debug_mode : bool
+        If True, restricts training and validation to 10 batches.
+    progress_bar_refresh_rate : int, optional
+        TQDM update frequency in steps.
+    deeprock_task : DeepRockTask
+        Task instance holding datamodules, loss functions, and metrics.
+    model : DeepRockModel
+        Constructed LightningModule combining backbone and prediction head.
+    ckpt_dir : Path
+        Directory to store checkpoint files.
+    """
     CSVlogger = CSVLogger(save_dir=logs_dir, name=str(execution_id), version="train")
     checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb = (
         checkpointing_callbacks(ckpt_dir)
@@ -427,15 +631,39 @@ def train(
 
 
 def evaluate(
-    logs_dir,
-    accelerator,
-    devices,
-    precision,
-    execution_id,
-    deeprock_task,
-    model,
-    ckpt_dir,
+    logs_dir: Path,
+    accelerator: str,
+    devices: Union[str, int, List[int]],
+    precision: str,
+    execution_id: int,
+    deeprock_task: DeepRockTask,
+    model: DeepRockModel,
+    ckpt_dir: Path,
 ):
+    """Execute the evaluation phase across available model checkpoints.
+
+    Discovers up to three checkpoints in `ckpt_dir` (last, best-val, best-train)
+    and runs full test set evaluation for each.
+
+    Parameters
+    ----------
+    logs_dir : Path
+        Directory where evaluation metrics and logs will be written.
+    accelerator : str
+        Lightning accelerator backend.
+    devices : str, int, or List[int]
+        Lightning device specification.
+    precision : str
+        Lightning precision flag.
+    execution_id : int
+        Current execution ID.
+    deeprock_task : DeepRockTask
+        Task instance holding evaluation routines and test dataset.
+    model : DeepRockModel
+        LightningModule to evaluate.
+    ckpt_dir : Path
+        Directory containing checkpoints to evaluate.
+    """
     checkpoint_val, checkpoint_train, checkpoint_last = locate_checkpoints(ckpt_dir)
     if checkpoint_last is not None:
         deeprock_task.eval(

@@ -1,23 +1,35 @@
+"""SETR Progressive UPsampling (PUP) prediction head."""
+
+from typing import Optional, Tuple
+import torch
 from torch import nn
 
 
 class SETR_PUP(nn.Module):
-    """
-    SETR Progressive UPsampling Head.
+    """SETR Progressive UPsampling (PUP) prediction head.
 
-    Input:
-        x: [B, embed_dim, H_p, W_p]
+    Gradually restores full spatial resolution through 4 successive convolutional
+    blocks and 2x bilinear upsampling steps, mimicking the SETR-PUP architecture
+    designed for Transformer-based dense prediction.
 
-    Output:
-        [B, out_channels, H, W]
+    Parameters
+    ----------
+    embed_dim : int
+        Input channel / embedding dimension from backbone.
+    out_channels : int
+        Number of output target channels / classes.
+    output_shape : Tuple[int, int], optional
+        Explicit target output shape ``(H_out, W_out)``.
+    model_resolution : int, optional
+        Kept for signature compatibility across prediction heads.
     """
 
     def __init__(
         self,
-        embed_dim,
-        out_channels,
-        output_shape=None,
-        model_resolution=None,
+        embed_dim: int,
+        out_channels: int,
+        output_shape: Optional[Tuple[int, int]] = None,
+        model_resolution: Optional[int] = None,
     ):
         super().__init__()
 
@@ -46,7 +58,21 @@ class SETR_PUP(nn.Module):
             kernel_size=1,
         )
 
-    def forward(self, x, dims):
+    def forward(self, x: torch.Tensor, dims: Tuple[int, ...]) -> torch.Tensor:
+        """Forward pass through progressive upsampling blocks.
+
+        Parameters
+        ----------
+        x : torch.Tensor
+            Backbone feature maps with shape ``(B, embed_dim, H_p, W_p)``.
+        dims : Tuple[int, ...]
+            Input image dimensions.
+
+        Returns
+        -------
+        torch.Tensor
+            Output predictions with shape ``(B, out_channels, H, W)``.
+        """
         if self.output_shape is None:
             H, W = dims[-2:]
         else:
@@ -74,7 +100,8 @@ class SETR_PUP(nn.Module):
         return x
 
     @staticmethod
-    def conv_block(in_channels, out_channels):
+    def conv_block(in_channels: int, out_channels: int) -> nn.Sequential:
+        """Create a 2-layer Conv-BN-ReLU residual block."""
         return nn.Sequential(
             nn.Conv2d(in_channels, out_channels, 3, padding=1),
             nn.BatchNorm2d(out_channels),

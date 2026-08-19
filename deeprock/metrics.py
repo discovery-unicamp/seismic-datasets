@@ -120,6 +120,22 @@ class BinaryTGSMeanIoU(Metric):
 
 
 class BinaryODS(Metric):
+    """Optimal Dataset Scale (ODS) F1-score metric for binary segmentation / boundary detection.
+
+    Sweeps across multiple prediction confidence thresholds, accumulates true positives,
+    false positives, and false negatives globally across all samples in the dataset,
+    and reports the maximum aggregate F1-score.
+
+    Parameters
+    ----------
+    thresholds : Tensor or list of float, optional
+        Threshold values to evaluate (default: 99 linear steps between 0.01 and 0.99).
+    ignore_index : int, optional
+        Target value to ignore during evaluation.
+    eps : float, default=1e-7
+        Epsilon for numerical stability in division.
+    """
+
     higher_is_better = True
     full_state_update = False
 
@@ -189,6 +205,21 @@ class BinaryODS(Metric):
 
 
 class BinaryOIS(Metric):
+    """Optimal Image Scale (OIS) F1-score metric for binary segmentation / boundary detection.
+
+    For each individual sample, selects the optimal operating threshold that maximizes
+    its per-image F1-score, then averages the best F1-scores across all dataset samples.
+
+    Parameters
+    ----------
+    thresholds : Tensor or list of float, optional
+        Threshold values to evaluate (default: 99 linear steps between 0.01 and 0.99).
+    ignore_index : int, optional
+        Target value to ignore during evaluation.
+    eps : float, default=1e-7
+        Epsilon for numerical stability.
+    """
+
     higher_is_better = True
     full_state_update = False
 

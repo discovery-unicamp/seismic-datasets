@@ -35,6 +35,20 @@ from deeprock import loss
 
 
 class DeepRockTask:
+    """Base class for all DeepRock benchmark tasks.
+
+    A task bundles the underlying LightningDataModule, loss function, evaluation
+    metrics, output dimensions, and specialized evaluation / threshold tuning logic.
+
+    Parameters
+    ----------
+    datamodule_cls : type
+        The LightningDataModule class associated with this task.
+    **datamodule_kwargs : Any
+        Arguments passed to instantiate the datamodule (e.g., dataset name, batch size,
+        crop size, normalization).
+    """
+
     task_type = None
 
     def __init__(self, datamodule_cls, **datamodule_kwargs):
@@ -44,6 +58,7 @@ class DeepRockTask:
         self.datamodule_kwargs = datamodule_kwargs
 
     def setup(self):
+        """Instantiate and set up the task's datamodule."""
         self.datamodule = self.datamodule_cls(
             **self.datamodule_kwargs, task_type=self.task_type
         )
@@ -51,10 +66,17 @@ class DeepRockTask:
 
     @property
     def train_metrics(self):
+        """TorchMetrics evaluated during the training step."""
         return self.metrics
 
     @property
     def val_metrics(self):
+        """TorchMetrics evaluated during the validation step."""
+        return self.metrics
+
+    @property
+    def test_metrics(self):
+        """TorchMetrics evaluated during test evaluation."""
         return self.metrics
 
     @property
@@ -127,6 +149,14 @@ class DeepRockTask:
 
 
 class BinaryTask(DeepRockTask):
+    """Base class for binary seismic segmentation tasks (e.g. salt, binary channel).
+
+    Uses :class:`~deeprock.loss.BCEDiceLoss` for optimization. During evaluation,
+    performs an optimal decision threshold search over the validation split (evaluating
+    F1, IoU, and TGS-IoU over thresholds [0.05, 0.95]), and evaluates the test split
+    using the best validation threshold.
+    """
+
     task_type = "binary"
 
     def __init__(self, datamodule_cls, **datamodule_kwargs):
@@ -273,6 +303,11 @@ class BinaryTask(DeepRockTask):
 
 
 class RegressionTask(DeepRockTask):
+    """Base class for seismic regression tasks (e.g. attribute computation, super-resolution).
+
+    Uses MSE or combined loss and evaluates MSE, MAE, PSNR, and SSIM metrics.
+    """
+
     task_type = "regression"
 
     @property
@@ -319,6 +354,12 @@ class RegressionTask(DeepRockTask):
 
 
 class SegmentationTask(DeepRockTask):
+    """Base class for multi-class seismic segmentation tasks (e.g. facies classification).
+
+    Uses :class:`~deeprock.loss.CrossEntropy` and evaluates macro, micro, and weighted
+    mIoU (Jaccard Index) and F1 scores.
+    """
+
     task_type = "multiclass"
 
     @property

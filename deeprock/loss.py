@@ -185,6 +185,8 @@ class SRCombinedLoss(nn.Module):
 
 
 class CrossEntropy(nn.CrossEntropyLoss):
+    """Standard CrossEntropy loss with ignore_index=-1 for multi-class seismic segmentation."""
+
     def __init__(self):
         super().__init__(ignore_index=-1)
 
