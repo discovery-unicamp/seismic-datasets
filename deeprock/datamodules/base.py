@@ -13,6 +13,39 @@ from deeprock.datamodules.subsets import RandomSubset, BinaryTreeSubset, FirstNS
 
 
 class DeepRockDataset(SimpleDataset):
+    """PyTorch Dataset wrapper for DeepRock seismic data panels and volumes.
+
+    Handles spatial patch extraction, random cropping during training, sliding-window
+    reconstruction metadata during evaluation, instance-level normalization (znorm,
+    clipnorm), domain statistics normalization, input channel expansion, and padding
+    to match model resolution.
+
+    Parameters
+    ----------
+    stage : {"train", "val", "test"}
+        Dataset split stage.
+    crop_size : Tuple[int, int], optional
+        Spatial crop size ``(H, W)``.
+    model_resolution : int, optional
+        Divisibility factor / patch resolution for padding input images.
+    target_size : Tuple[int, int], optional
+        Explicit spatial target size for padding.
+    norm : {"znorm", "clipnorm", None}, optional
+        Per-sample normalization strategy.
+    domain_norm : List[Tuple[int, int]], optional
+        List of global ``(mean, std)`` pairs for channel domain normalization.
+    channels : int, default=3
+        Target number of channels (replicates single channel seismic if > 1).
+    seed : int, default=42
+        Random seed for cropping generator.
+    data_transforms : Any, optional
+        Data transform pipeline applied to seismic input arrays.
+    label_transforms : Any, optional
+        Label transform pipeline applied to target arrays.
+    task_type : {"regression", "binary", "multiclass"}
+        Type of target label.
+    """
+
     def __init__(
         self,
         stage: Literal["train", "val", "test"],
@@ -216,6 +249,47 @@ class DeepRockDataset(SimpleDataset):
 
 
 class DeepRockDataModule(L.LightningDataModule):
+    """Base PyTorch Lightning DataModule for DeepRock benchmark tasks.
+
+    Constructs train, validation, and test DataLoader instances with task-specific
+    readers, data transforms, sliding-window patch parameters, and subset sampling.
+
+    Parameters
+    ----------
+    root_dir : Path
+        Root directory containing processed benchmark dataset folders.
+    dataset : str
+        Dataset name identifier within the task.
+    crop_size : Tuple[int, int], optional
+        Spatial crop size for training and sliding window evaluation.
+    model_resolution : int, optional
+        Divisibility factor / patch resolution.
+    norm : {"znorm", "clipnorm", None}, optional
+        Per-sample normalization method.
+    domain_norm : List[Tuple[int, int]], optional
+        Global domain normalization statistics.
+    channels : int, default=3
+        Target number of input channels.
+    partition : str, optional
+        Dataset partition scheme override.
+    batch_size : int, default=8
+        Batch size for training.
+    eval_batch_size : int, default=1
+        Batch size for test evaluation.
+    seed : int, default=42
+        Random seed.
+    task_type : {"regression", "binary", "multiclass"}
+        Downstream task type.
+    train_subset_type : {"random", "binary_tree", "first_n", None}, optional
+        Subset selection method for data efficiency / few-shot training.
+    train_subset_size : int, optional
+        Number of samples in training subset.
+    train_subset_kwargs : dict, optional
+        Extra keyword arguments for subset constructor.
+    drop_last_train : bool, default=True
+        Whether to drop incomplete final training batch.
+    """
+
     AVAILABLE_DATASETS = None
     norm_label = False
     task = None
@@ -274,7 +348,8 @@ class DeepRockDataModule(L.LightningDataModule):
         self.val_dataset = self.get_dataset("val")
         self.test_dataset = self.get_dataset("test")
 
-    def train_dataloader(self):
+    def train_dataloader(self) -> DataLoader:
+        """Create and return the training DataLoader."""
         return DataLoader(
             self.train_dataset,
             batch_size=self.batch_size,
@@ -284,7 +359,8 @@ class DeepRockDataModule(L.LightningDataModule):
             shuffle=True,
         )
 
-    def val_dataloader(self):
+    def val_dataloader(self) -> DataLoader:
+        """Create and return the validation DataLoader."""
         return DataLoader(
             self.val_dataset,
             batch_size=self.batch_size if self.val_dataset.crop_size is None else 1,
@@ -294,7 +370,8 @@ class DeepRockDataModule(L.LightningDataModule):
             shuffle=False,
         )
 
-    def test_dataloader(self):
+    def test_dataloader(self) -> DataLoader:
+        """Create and return the test DataLoader."""
         return DataLoader(
             self.test_dataset,
             batch_size=self.eval_batch_size,

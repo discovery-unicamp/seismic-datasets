@@ -326,6 +326,13 @@ class DeepRockModel(L.LightningModule):
         self._epoch_metrics("test")
 
     def configure_optimizers(self):
+        """Configure optimizers and learning rate schedulers for backbone and prediction head.
+
+        Returns
+        -------
+        Tuple[List[torch.optim.Optimizer], List[Any]] or torch.optim.Optimizer
+            Optimizer list and optional scheduler list.
+        """
         self._set_trainable_params()
 
         param_groups = [
