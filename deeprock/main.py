@@ -171,6 +171,7 @@ def benchmark(
     progress_bar_refresh_rate: Optional[int] = 1,
     skip_completed: bool = False,
     dry_run: bool = False,
+    fast_mode: bool = False,
     bsds_path: PathLike = None,
 ):
     if max_steps is None and epochs is None:
@@ -219,6 +220,7 @@ def benchmark(
         model_resolution=model_resolution,
         crop_size=crop_size,
         channels=channels,
+        fast_mode=fast_mode,
         **task_kwargs,
     )
 
@@ -298,6 +300,7 @@ def benchmark(
         print(f"Experiment metadata saved to {config_dir}")
     # Set seed as same as the execution_id
     L.seed_everything(execution_id, workers=True)
+    train_start_file = logs_dir / str(execution_id) / "TRAIN_START"
     train_done_file = logs_dir / str(execution_id) / "TRAIN_DONE"
     evaluate_done_file = logs_dir / str(execution_id) / "EVALUATE_DONE"
 
@@ -307,6 +310,7 @@ def benchmark(
                 f"Training already completed for execution_id {execution_id}. Skipping training..."
             )
         else:
+            mark_done(train_start_file)
             if train_done_file.exists():
                 print(
                     f"Training already completed for execution_id {execution_id}. Re-running training..."
