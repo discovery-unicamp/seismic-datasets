@@ -310,7 +310,6 @@ def benchmark(
                 f"Training already completed for execution_id {execution_id}. Skipping training..."
             )
         else:
-            mark_done(train_start_file)
             if train_done_file.exists():
                 print(
                     f"Training already completed for execution_id {execution_id}. Re-running training..."
@@ -322,6 +321,8 @@ def benchmark(
             evaluate_done_file.unlink(
                 missing_ok=True
             )  # Remove the EVALUATE_DONE file to allow re-running evaluation
+            with mark_done(train_start_file):
+                pass # Log execution start
 
             with mark_done(train_done_file):
                 train(
@@ -337,6 +338,7 @@ def benchmark(
                     deeprock_task=deeprock_task,
                     model=model,
                     ckpt_dir=ckpt_dir,
+                    fast_mode=fast_mode,
                 )
 
     if stages in ["evaluate", "train+evaluate"]:
@@ -380,6 +382,7 @@ def train(
     deeprock_task,
     model,
     ckpt_dir,
+    fast_mode=False,
 ):
 
     CSVlogger = CSVLogger(save_dir=logs_dir, name=str(execution_id), version="train")
@@ -407,7 +410,7 @@ def train(
     else:
         additional_trainer_args["max_epochs"] = epochs
 
-    callbacks = [checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb]
+    callbacks = [checkpoint_val_cb] if fast_mode else [checkpoint_val_cb, checkpoint_train_cb, checkpoint_last_cb] 
     if progress_bar_refresh_rate is not None:
         tqdm_progress_bar = TQDMProgressBar(refresh_rate=progress_bar_refresh_rate)
         callbacks.append(tqdm_progress_bar)
