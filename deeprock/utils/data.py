@@ -1,3 +1,4 @@
+from mmap import mmap
 import numpy as np
 from pathlib import Path
 from typing import List, Optional, Union, Tuple, Literal
@@ -267,3 +268,112 @@ class NumpyPatchReader(_Reader):
 
     def __str__(self) -> str:
         return f"NumpyPatchReader at '{self.root_dir}' ({len(self.files)} files and {self.patches[-1] if self.patches is not None else len(self.files)} patches)"
+
+
+
+class NumpySlidingWindowReader3D(_Reader):
+    def __init__(
+        self,
+        path: PathLike,
+        window_size: Tuple[int, int, int] = (128, 128, 128),
+        stride: Tuple[int, int, int] = (64, 64, 64),
+        valid_region: Optional[List[Tuple[Tuple[int, int, int], Tuple[int, int, int]]]] = None,
+        mask_outbound_region: bool = False,
+        mask_value: Union[int, float] = -1,
+        storage_format = "ZXY",
+        final_format = "YXZ",
+    ):
+        self.path = Path(path)
+        self.window_size = window_size
+        self.stride = stride
+        self.valid_region = valid_region
+        self.mask_outbound_region = mask_outbound_region
+        self.mask_value = mask_value
+        # self.data = np.memmap(path, shape=shape, dtype=dtype, mode="r")
+        self.data = np.load(path, mmap_mode="r")
+        self.transpose = [
+            final_format.index(i)
+            for i in storage_format
+        ]
+        
+        all_samples = []
+        self.samples = []
+        D, H, W = self.data.shape
+
+        for i in range(0, D + self.window_size[0] - 1, self.stride[0]):
+            if i > D - self.window_size[0]:
+                i = D - self.window_size[0]
+            for j in range(0, H + self.window_size[1] - 1, self.stride[1]):
+                if j > H - self.window_size[1]:
+                    j = H - self.window_size[1]
+                for k in range(0, W + self.window_size[2] - 1, self.stride[2]):
+                    if k > W - self.window_size[2]:
+                        k = W - self.window_size[2]
+                    all_samples.append((slice(i, i + self.window_size[0]),
+                                    slice(j, j + self.window_size[1]),
+                                    slice(k, k + self.window_size[2])))
+        if self.valid_region is None:
+            self.samples = all_samples
+        else:
+            for sample in all_samples:
+                i, j, k = sample
+                is_valid = False
+                for (i1, j1, k1), (i2, j2, k2) in self.valid_region:
+                    if (
+                        (i1 <= i.start < i2 or i1 < i.stop <= i2 or i.start <= i1 < i.stop) and 
+                        (j1 <= j.start < j2 or j1 < j.stop <= j2 or j.start <= j1 < j.stop) and 
+                        (k1 <= k.start < k2 or k1 < k.stop <= k2 or k.start <= k1 < k.stop)
+                    ):
+                        is_valid = True
+                        break
+                if is_valid:
+                    self.samples.append(sample)
+        
+
+    def __len__(self) -> int:
+        """Return the total number of patches across all files."""
+        return len(self.samples)
+
+    def __getitem__(self, index: int) -> np.ndarray:
+        sl = self.samples[index]
+        data = self.data[sl]
+        if self.mask_outbound_region and self.valid_region is not None:
+            slice_i, slice_j, slice_k = sl
+            # Check if patch is completely contained within any valid region
+            is_fully_contained = False
+            for (i1, j1, k1), (i2, j2, k2) in self.valid_region:
+                if (
+                    i1 <= slice_i.start and slice_i.stop <= i2 and
+                    j1 <= slice_j.start and slice_j.stop <= j2 and
+                    k1 <= slice_k.start and slice_k.stop <= k2
+                ):
+                    is_fully_contained = True
+                    break
+
+            if not is_fully_contained:
+                valid_mask = np.zeros(data.shape, dtype=bool)
+                for (i1, j1, k1), (i2, j2, k2) in self.valid_region:
+                    v_start_i = max(slice_i.start, i1)
+                    v_end_i = min(slice_i.stop, i2)
+                    v_start_j = max(slice_j.start, j1)
+                    v_end_j = min(slice_j.stop, j2)
+                    v_start_k = max(slice_k.start, k1)
+                    v_end_k = min(slice_k.stop, k2)
+
+                    if v_start_i < v_end_i and v_start_j < v_end_j and v_start_k < v_end_k:
+                        valid_mask[
+                            v_start_i - slice_i.start : v_end_i - slice_i.start,
+                            v_start_j - slice_j.start : v_end_j - slice_j.start,
+                            v_start_k - slice_k.start : v_end_k - slice_k.start,
+                        ] = True
+
+                if not np.all(valid_mask):
+                    if np.issubdtype(data.dtype, np.unsignedinteger) and self.mask_value < 0:
+                        data = data.astype(np.int64)
+                    else:
+                        data = data.copy()
+                    data[~valid_mask] = self.mask_value
+        return data, sl
+
+    def __str__(self) -> str:
+        return f"NumpySlidingWindowReader3D at '{self.path}' ({len(self.samples)} samples)"

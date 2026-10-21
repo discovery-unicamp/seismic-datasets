@@ -26,6 +26,7 @@ class DeepRockDataset(SimpleDataset):
         data_transforms: Any = None,
         label_transforms: Any = None,
         task_type: str = Literal["regression", "binary", "multiclass"],
+        is_3D: bool = False,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -44,6 +45,7 @@ class DeepRockDataset(SimpleDataset):
         self.data_transforms = data_transforms
         self.label_transforms = label_transforms
         self.task_type = task_type
+        self.is_3D = is_3D
 
     def set_epoch(self, idx: int):
         self.current_epoch = idx
@@ -89,15 +91,16 @@ class DeepRockDataset(SimpleDataset):
         return np.stack(patches), starting_points
 
     def _norm(self, data: np.ndarray) -> np.ndarray:
+        axis = (-3, -2, -1) if self.is_3D else (-2, -1)
         eps = 1e-8
-        mean = data.mean(axis=(-2, -1), keepdims=True)
-        std = data.std(axis=(-2, -1), keepdims=True) + eps
+        mean = data.mean(axis=axis, keepdims=True)
+        std = data.std(axis=axis, keepdims=True) + eps
         znorm = (data - mean) / std
         if self.norm == "znorm" or self.domain_norm is not None:
             return znorm
         clipped = np.clip(znorm, -10, 10)
-        ma = np.max(clipped, axis=(-2, -1), keepdims=True)
-        mi = np.min(clipped, axis=(-2, -1), keepdims=True)
+        ma = np.max(clipped, axis=axis, keepdims=True)
+        mi = np.min(clipped, axis=axis, keepdims=True)
 
         x = (clipped - mi) / ((ma - mi) + eps)
         return x
@@ -159,6 +162,14 @@ class DeepRockDataset(SimpleDataset):
     def __getitem__(self, idx: int) -> Tuple[np.ndarray, np.ndarray, dict]:
         items = super().__getitem__(idx)
         meta = {}
+
+        if self.is_3D:
+            meta["3d_region"] = items[0][1]
+            items = [
+                item[0]
+                for item in items
+            ]
+
         if (
             self.crop_size is not None
         ):  # Model will be trained with RandomCrop and prediction will use a Sliding Window
@@ -332,28 +343,40 @@ class DeepRockDataModule(L.LightningDataModule):
             if self.partition is not None
             else dataset_config["partition"]
         )
-        readers = [
-            dataset_config["readers"][stage][0][0](
-                self.root_dir
-                / "processed"
-                / self.task
-                / self.dataset
-                / partition
-                / stage
-                / self.data_relpath,
-                **dataset_config["readers"][stage][0][1],
-            ),
-            dataset_config["readers"][stage][1][0](
-                self.root_dir
-                / "processed"
-                / self.task
-                / self.dataset
-                / partition
-                / stage
-                / self.label_relpath,
-                **dataset_config["readers"][stage][1][1],
-            ),
-        ]
+        if "use_original" in dataset_config:
+            readers = [
+                dataset_config["readers"][stage][0][0](
+                    self.root_dir / dataset_config["use_original"][0],
+                    **dataset_config["readers"][stage][0][1],
+                ),
+                dataset_config["readers"][stage][1][0](
+                    self.root_dir / dataset_config["use_original"][1],
+                    **dataset_config["readers"][stage][1][1],
+                ),
+            ]
+        else:
+            readers = [
+                dataset_config["readers"][stage][0][0](
+                    self.root_dir
+                    / "processed"
+                    / self.task
+                    / self.dataset
+                    / partition
+                    / stage
+                    / self.data_relpath,
+                    **dataset_config["readers"][stage][0][1],
+                ),
+                dataset_config["readers"][stage][1][0](
+                    self.root_dir
+                    / "processed"
+                    / self.task
+                    / self.dataset
+                    / partition
+                    / stage
+                    / self.label_relpath,
+                    **dataset_config["readers"][stage][1][1],
+                ),
+            ]
         return DeepRockDataset(
             stage=stage,
             crop_size=self.crop_size,
@@ -367,6 +390,7 @@ class DeepRockDataModule(L.LightningDataModule):
             data_transforms=dataset_config["data_transforms"],
             label_transforms=dataset_config["label_transforms"],
             task_type=self.task_type,
+            is_3D=dataset_config.get("is_3D", False),
         )
 
     @classmethod

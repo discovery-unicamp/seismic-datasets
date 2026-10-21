@@ -1,3 +1,6 @@
+from deeprock.prediction_heads.setr_pup import SETR_PUP3D
+from deeprock.prediction_heads.linear import LinearSegmentationHead3D
+from deeprock.prediction_heads.mlp import MLPSegmentationHead3D
 import copy
 from datetime import datetime
 from contextlib import contextmanager
@@ -55,11 +58,38 @@ TASKS: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
     ),
 }
 
+
+TASKS_3D: Dict[str, Tuple[Callable[..., DeepRockTask], Dict[str, Any]]] = {
+    "binary_channel_identification:cigChannel": (
+        BinaryChannelIdentificationTask,
+        {"dataset": "cigChannel", "batch_size": 128, "eval_batch_size": 256},
+    ),
+    "channel_identification:cigChannel": (
+        ChannelIdentificationTask,
+        {"dataset": "cigChannel", "batch_size": 128, "eval_batch_size": 256},
+    ),
+    "facies:aicrowd_seamai": (FaciesTask, {"dataset": "aicrowd_seamai"}),
+    "seismic_attribute_computation:F3:envelope": (
+        SeismicAttributeTask,
+        {"dataset": "F3", "attribute": "envelope"},
+    ),
+    "seismic_attribute_computation:F3:semblance": (
+        SeismicAttributeTask,
+        {"dataset": "F3", "attribute": "semblance"},
+    ),
+}
+
 PREDICTION_HEADS: Dict[str, Callable[..., nn.Module]] = {
     "linear": LinearSegmentationHead,
     "mlp": MLPSegmentationHead,
     "aspp": DeepLabV3ASPP,
     "pup": SETR_PUP,
+}
+
+PREDICTION_HEADS_3D: Dict[str, Callable[..., nn.Module]] = {
+    "linear": LinearSegmentationHead3D,
+    "mlp": MLPSegmentationHead3D,
+    "pup": SETR_PUP3D,
 }
 
 
@@ -154,6 +184,7 @@ def benchmark(
     model_resolution: Optional[int] = None,
     crop_size: Optional[Tuple[int, int]] = None,
     channels: int = 3,
+    is_3D: bool = False,
     enforce_interpolation: bool = True,
     accelerator: Literal["cpu", "gpu"] = "gpu",
     devices: Union[str, int, List[int]] = "auto",
@@ -190,10 +221,10 @@ def benchmark(
     data_dir = Path(data_dir)
     logs_dir = Path(logs_dir)
 
-    selected_task = TASKS.get(task)
+    selected_task = TASKS_3D.get(task) if is_3D else TASKS.get(task)
     if selected_task is None:
         raise ValueError(
-            f"Invalid task: {task}! Task must be one of the following: {', '.join(TASKS)}"
+            f"Invalid task: {task}! Task must be one of the following: {', '.join(TASKS_3D if is_3D else TASKS)}"
         )
 
     # Task kwargs is the dataset kwargs for the selected
@@ -246,7 +277,7 @@ def benchmark(
             raise RuntimeError("Prediction Head is incompatible with backbone output!")
     else:
         embed_dim = meta_output.shape[1]
-        prediction_head = PREDICTION_HEADS[prediction_head](
+        prediction_head = (PREDICTION_HEADS_3D[prediction_head] if is_3D else PREDICTION_HEADS[prediction_head])(
             embed_dim=embed_dim,
             out_channels=deeprock_task.out_channels,
             output_shape=deeprock_task.output_shape,

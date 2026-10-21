@@ -3,7 +3,7 @@ from deeprock.datamodules.channel_identification import (
     BinaryChannelIdentificationDataModule,
     ChannelIdentificationDataModule,
 )
-from deeprock.datamodules.facies import FaciesDataModule
+from deeprock.datamodules.facies import FaciesDataModule, FaciesDataModule3D
 from deeprock.datamodules.faults import FaultsDataModule
 from deeprock.datamodules.salt import SaltDataModule
 from deeprock.datamodules.seismic_attribute_calculation import (
@@ -20,4 +20,6 @@ __all__ = [
     "SaltDataModule",
     "SeismicAttributeDataModule",
     "SuperResolutionDataModule",
+
+    "FaciesDataModule3D",
 ]
