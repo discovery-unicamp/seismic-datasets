@@ -37,9 +37,11 @@ from deeprock import loss
 class DeepRockTask:
     task_type = None
 
-    def __init__(self, datamodule_cls, **datamodule_kwargs):
+    def __init__(self, datamodule_cls, fast_mode=False, **datamodule_kwargs):
         self.datamodule = None
         self.datamodule_cls = datamodule_cls
+        self.fast_mode = fast_mode
+        self.default_metric = None
         datamodule_kwargs["root_dir"] = datamodule_kwargs.pop("data_dir")
         self.datamodule_kwargs = datamodule_kwargs
 
@@ -51,15 +53,18 @@ class DeepRockTask:
 
     @property
     def train_metrics(self):
-        return self.metrics
+        return None if self.fast_mode else self.metrics
 
     @property
     def val_metrics(self):
-        return self.metrics
+        return None if self.fast_mode else self.metrics
 
     @property
     def test_metrics(self):
-        return self.metrics
+        metrics = self.metrics
+        if self.fast_mode and self.default_metric is not None:
+            metrics = {self.default_metric: metrics[self.default_metric]}
+        return metrics
 
     @property
     def metrics(self):
@@ -80,7 +85,7 @@ class DeepRockTask:
         if self.datamodule is not None:
             return self.datamodule.output_shape
         return None
-
+    
     def plot(self):
         raise NotImplementedError
 
@@ -249,7 +254,7 @@ class BinaryTask(DeepRockTask):
             )
         print(f"Threshold search results saved to: {th_search_path}")
 
-        # HOw threshold should be selected? iou_best_thr, or tgs_iou_best_thr?
+        # How threshold should be selected? iou_best_thr, or tgs_iou_best_thr?
         # Should it be metric dependant? For now, we will select the one that maximizes standard iou (as it was), but we can change it to tgs_iou if we want to prioritize that metric....
         self.threshold = iou_best_thr
         print(

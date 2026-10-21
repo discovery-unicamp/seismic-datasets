@@ -278,7 +278,7 @@ class DeepRockDataModule(L.LightningDataModule):
         return DataLoader(
             self.train_dataset,
             batch_size=self.batch_size,
-            num_workers=torch.get_num_threads(),
+            num_workers=10,
             collate_fn=collate_fn,
             drop_last=self.drop_last_train,
             shuffle=True,
@@ -288,7 +288,7 @@ class DeepRockDataModule(L.LightningDataModule):
         return DataLoader(
             self.val_dataset,
             batch_size=self.batch_size if self.val_dataset.crop_size is None else 1,
-            num_workers=torch.get_num_threads(),
+            num_workers=10,
             collate_fn=collate_fn,
             drop_last=False,
             shuffle=False,
@@ -298,7 +298,7 @@ class DeepRockDataModule(L.LightningDataModule):
         return DataLoader(
             self.test_dataset,
             batch_size=self.eval_batch_size,
-            num_workers=torch.get_num_threads(),
+            num_workers=10,
             collate_fn=collate_fn,
             drop_last=False,
             shuffle=False,
