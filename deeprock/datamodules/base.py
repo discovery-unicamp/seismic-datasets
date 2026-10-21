@@ -204,7 +204,12 @@ class DeepRockDataset(SimpleDataset):
         if self.channels is not None:
             items = (
                 np.repeat(
-                    np.expand_dims(items[0], axis=-3), repeats=self.channels, axis=-3
+                    np.expand_dims(
+                        items[0],
+                        axis=-4 if self.is_3D else -3
+                    ),
+                    repeats=self.channels,
+                    axis=-4 if self.is_3D else -3
                 ),
                 items[1],
             )
@@ -346,11 +351,15 @@ class DeepRockDataModule(L.LightningDataModule):
         if "use_original" in dataset_config:
             readers = [
                 dataset_config["readers"][stage][0][0](
-                    self.root_dir / dataset_config["use_original"][0],
+                    self.root_dir
+                    / "original"
+                    / dataset_config["use_original"][0],
                     **dataset_config["readers"][stage][0][1],
                 ),
                 dataset_config["readers"][stage][1][0](
-                    self.root_dir / dataset_config["use_original"][1],
+                    self.root_dir
+                    / "original"
+                    / dataset_config["use_original"][1],
                     **dataset_config["readers"][stage][1][1],
                 ),
             ]

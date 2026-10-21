@@ -114,7 +114,7 @@ class FaciesDataModule3D(DeepRockDataModule):
                         dict(
                             window_size=(128, 128, 128),
                             stride=(64, 64, 64),
-                            valid_region=[((0, 0, 0), (1006, 200, 590))],
+                            valid_region=[((0, 0, 0), (1006, 782, 590))],
                             mask_outbound_region=False,
                             storage_format="ZXY",
                             final_format="YXZ",
@@ -125,7 +125,7 @@ class FaciesDataModule3D(DeepRockDataModule):
                         dict(
                             window_size=(128, 128, 128),
                             stride=(64, 64, 64),
-                            valid_region=[((0, 0, 0), (1006, 200, 590))],
+                            valid_region=[((0, 0, 0), (1006, 782, 590))],
                             mask_outbound_region=True,
                             mask_value=-1,
                             storage_format="ZXY",

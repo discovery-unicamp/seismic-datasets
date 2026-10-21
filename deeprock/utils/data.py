@@ -338,6 +338,7 @@ class NumpySlidingWindowReader3D(_Reader):
         sl = self.samples[index]
         data = self.data[sl]
         if self.mask_outbound_region and self.valid_region is not None:
+            data = data - 1
             slice_i, slice_j, slice_k = sl
             # Check if patch is completely contained within any valid region
             is_fully_contained = False
@@ -373,7 +374,8 @@ class NumpySlidingWindowReader3D(_Reader):
                     else:
                         data = data.copy()
                     data[~valid_mask] = self.mask_value
-        return data, sl
+
+        return np.transpose(data, axes=self.transpose), tuple([sl[i] for i in self.transpose])
 
     def __str__(self) -> str:
         return f"NumpySlidingWindowReader3D at '{self.path}' ({len(self.samples)} samples)"
