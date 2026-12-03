@@ -1,4 +1,5 @@
 import torch
+import torch.nn.functional as F
 from torchmetrics import Metric
 
 
@@ -269,3 +270,159 @@ class BinaryOIS(Metric):
 
     def compute(self) -> torch.Tensor:
         return self.score_sum / self.n_samples.clamp_min(1)
+
+
+class MulticlassBoundaryIoU(Metric):
+    """
+    Multiclass Boundary IoU for 2D images or 3D volumes.
+
+    1. Convert predictions to class labels.
+    2. Find voxels within boundary_width of a class boundary.
+    3. Compute intersection and union for each class boundary band.
+    4. Return the macro average of per-class Boundary IoU.
+
+    Set num_classes=6 and boundary_width=2 to match the SEAM-AI v5
+    volumetric Boundary IoU configuration.
+    """
+
+    higher_is_better = True
+    full_state_update = False
+
+    def __init__(
+        self,
+        num_classes: int = 6,
+        boundary_width: int = 2,
+        pred_threshold: float = 0.5,
+        ignore_index: int | None = None,
+        **kwargs,
+    ):
+        super().__init__(**kwargs)
+
+        if num_classes < 2:
+            raise ValueError("num_classes must be >= 2")
+        if boundary_width < 1:
+            raise ValueError("boundary_width must be >= 1")
+
+        self.num_classes = num_classes
+        self.boundary_width = boundary_width
+        self.pred_threshold = pred_threshold
+        self.ignore_index = ignore_index
+
+        self.add_state(
+            "intersection",
+            default=torch.zeros(num_classes, dtype=torch.long),
+            dist_reduce_fx="sum",
+        )
+        self.add_state(
+            "union",
+            default=torch.zeros(num_classes, dtype=torch.long),
+            dist_reduce_fx="sum",
+        )
+
+    def _normalize_labels(self, tensor: torch.Tensor, name: str) -> torch.Tensor:
+        """Return class labels with shape (N, spatial...)."""
+        if tensor.ndim in (4, 5) and tensor.shape[1] == 1:
+            tensor = tensor.squeeze(1)
+
+        if tensor.ndim not in (3, 4):
+            raise ValueError(
+                f"Expected {name} with shape (N,H,W), (N,1,H,W), "
+                f"(N,D,H,W), or (N,1,D,H,W); got {tuple(tensor.shape)}"
+            )
+        return tensor
+
+    def _to_labels(self, preds: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+        """Convert class scores, binary scores, or class labels to hard labels."""
+        if preds.ndim == target.ndim + 1:
+            if preds.shape[1] == self.num_classes:
+                return preds.argmax(dim=1)
+            if preds.shape[1] == 1 and tuple(preds.shape[2:]) == tuple(target.shape[1:]):
+                scores = preds[:, 0]
+                if self.num_classes == 2:
+                    if scores.dtype.is_floating_point and (scores.min() < 0 or scores.max() > 1):
+                        scores = scores.sigmoid()
+                    return (scores >= self.pred_threshold).long()
+                return scores.long()
+            raise ValueError(
+                f"Expected {self.num_classes} prediction channels, got {preds.shape[1]}"
+            )
+
+        preds = self._normalize_labels(preds, "preds")
+        if preds.shape != target.shape:
+            raise ValueError(
+                f"preds and target must have the same shape, "
+                f"got preds={tuple(preds.shape)}, target={tuple(target.shape)}"
+            )
+
+        if self.num_classes == 2 and preds.dtype.is_floating_point:
+            if preds.min() < 0 or preds.max() > 1:
+                preds = preds.sigmoid()
+            return (preds >= self.pred_threshold).long()
+        return preds.long()
+
+    def _boundary_map(self, labels: torch.Tensor) -> torch.Tensor:
+        """Return the multiclass boundary map using a 2D/3D local footprint."""
+        spatial_dims = labels.ndim - 1
+        width = self.boundary_width
+        kernel_size = 2 * width + 1
+        padding = [width, width] * spatial_dims
+        padded = F.pad(labels.unsqueeze(1).float(), padding, mode="constant", value=-1)
+
+        if spatial_dims == 2:
+            local_max = F.max_pool2d(padded, kernel_size=kernel_size, stride=1)
+            local_min = -F.max_pool2d(-padded, kernel_size=kernel_size, stride=1)
+        else:
+            local_max = F.max_pool3d(padded, kernel_size=kernel_size, stride=1)
+            local_min = -F.max_pool3d(-padded, kernel_size=kernel_size, stride=1)
+
+        return (local_min != local_max)[:, 0]
+
+    def update(self, preds: torch.Tensor, target: torch.Tensor) -> None:
+        """
+        preds:
+            Shape (N,H,W), (N,C,H,W), (N,D,H,W), or (N,C,D,H,W).
+            Can be class labels, binary scores, or per-class logits/scores.
+
+        target:
+            Shape (N,H,W), (N,1,H,W), (N,D,H,W), or (N,1,D,H,W).
+            Integer class labels in [0, num_classes), with optional ignore_index.
+        """
+        target = self._normalize_labels(target, "target")
+        preds = self._to_labels(preds, target)
+
+        if preds.shape != target.shape:
+            raise ValueError(
+                f"preds and target must have the same shape, "
+                f"got preds={tuple(preds.shape)}, target={tuple(target.shape)}"
+            )
+        if torch.any((target < 0) | (target >= self.num_classes)):
+            invalid = (target < 0) | (target >= self.num_classes)
+            if self.ignore_index is None or torch.any(target[invalid] != self.ignore_index):
+                raise ValueError(f"target labels must be in [0, {self.num_classes})")
+        if torch.any((preds < 0) | (preds >= self.num_classes)):
+            raise ValueError(f"prediction labels must be in [0, {self.num_classes})")
+
+        if self.ignore_index is not None:
+            valid = target != self.ignore_index
+        else:
+            valid = torch.ones_like(target, dtype=torch.bool)
+
+        target_boundary = self._boundary_map(target)
+        prediction_boundary = self._boundary_map(preds)
+
+        intersections = []
+        unions = []
+        for class_id in range(self.num_classes):
+            target_band = (target == class_id) & target_boundary & valid
+            prediction_band = (preds == class_id) & prediction_boundary & valid
+            intersections.append((target_band & prediction_band).sum())
+            unions.append((target_band | prediction_band).sum())
+
+        self.intersection += torch.stack(intersections).to(self.intersection.device)
+        self.union += torch.stack(unions).to(self.union.device)
+
+    def compute(self) -> torch.Tensor:
+        if torch.any(self.union == 0):
+            raise ValueError("Boundary IoU is undefined for a class with an empty boundary union")
+        per_class_iou = self.intersection.double() / self.union.double()
+        return per_class_iou.mean()
