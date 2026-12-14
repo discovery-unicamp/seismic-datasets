@@ -13,8 +13,8 @@ seismic-datasets/
 ├── data
 │   ├── original
 │   │   ├── aicrowd_seamai
-│   │   │   ├── data_train.npy
-│   │   │   └── labels_train.npy
+│   │   │   ├── data_train.npy   (or data_train.segy)
+│   │   │   └── labels_train.npy (or labels_train.segy)
 │   │   ├── cigChannel
 │   │   │   ├── Assorted_Channel_Label_300-349
 │   │   │   ├── Assorted_Channel_Label_350-399

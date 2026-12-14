@@ -24,6 +24,20 @@ data/original/aicrowd_seamai/
 └── labels_train.npy
 ```
 
+### Alternative source
+
+In case the dataset is not accessible via the AIcrowd link, it is possible to download the original SEG-Y files from the page below:
+
+https://public.3.basecamp.com/p/JyT276MM7krjYrMoLqLQ6xST
+
+Place (or symlink) the training data files inside your `data/original/aicrowd_seamai` directory. The expected structure is as follows:
+
+```text
+data/original/aicrowd_seamai/
+├── data_train.segy    (TrainingData_Image.segy)
+└── labels_train.segy  (TrainingData_Labels.segy)
+```
+
 ## 2) Create Processed Dataset
 
 Main script: `create_dataset.py`
@@ -45,7 +59,7 @@ bash create_partition_test_first.sh
 
 What this script does:
 
-- Loads data_train.npy and labels_train.npy
+- Loads data_train.npy and labels_train.npy (or data_train.segy and labels_train.segy)
 - Remaps labels from 1..6 to 0..5
 - Reorders dimensions from Z, X, Y to X, Z, Y for storage
 - Creates train/val/test split using test-first strategy

@@ -3,8 +3,8 @@
 Tutorial
 --------
 1. Put original files in the input folder:
-   - data_train.npy
-   - labels_train.npy
+   - data_train.npy (or data_train.segy)
+   - labels_train.npy (or labels_train.segy)
 2. Run this script to create train/val/test splits in .npy format.
 3. Use plot_dataset.py to visualize generated samples.
 
@@ -25,6 +25,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import segyio
 
 DEFAULT_STORED_FORMAT = ["Z", "X", "Y"]
 
@@ -145,6 +146,28 @@ def load_array(file_path: Path) -> np.ndarray:
     """
     print(f"Loading {file_path}...", end=" ", flush=True)
     data = np.load(file_path)
+    print("Done.")
+    return data
+
+def load_segy(file_path: Path) -> np.ndarray:
+    """Load one SEGY file from disk.
+
+    Parameters
+    ----------
+    file_path : Path
+        Path to ``.segy`` file.
+
+    Returns
+    -------
+    np.ndarray
+        Loaded array.
+    """
+    print(f"Loading {file_path}...", end=" ", flush=True)
+    with segyio.open(file_path, "r") as f:
+        data = segyio.tools.cube(f)
+    if "labels" in file_path.name:
+        data = data.astype(np.int8)
+    data = np.transpose(data, (2, 1, 0))  # Y, X, Z -> Z, X, Y
     print("Done.")
     return data
 
@@ -276,8 +299,9 @@ def main() -> None:
 
     print("Step 1/4 - Load raw arrays")
     raw_dir = Path(args.data_dir)
-    data = load_array(raw_dir / "data_train.npy")
-    label = remap_labels(load_array(raw_dir / "labels_train.npy"))
+    data = load_array(raw_dir / "data_train.npy") if (raw_dir / "data_train.npy").exists() else load_segy(raw_dir / "data_train.segy")
+    label = load_array(raw_dir / "labels_train.npy") if (raw_dir / "labels_train.npy").exists() else load_segy(raw_dir / "labels_train.segy")
+    label = remap_labels(label)
     print(f"Loaded raw shapes: data={data.shape}, label={label.shape}")
 
     print("Step 2/4 - Reorder dimensions for storage")
