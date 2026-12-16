@@ -9,4 +9,4 @@ segyio>=1.7
 tqdm>=4.67.1
 zarr>=3.0.10
 kaleido>=0.2.1
-minerva-ml>=0.3.7
+minerva>=0.3.7

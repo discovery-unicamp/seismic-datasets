@@ -1,4 +1,4 @@
-# Foundational Model Seismic Datasets
+# DeepRock: A Seismic Foundation Model Benchmark
 
 This repository contains a collection of scripts used to process and generate seismic datasets for various tasks such as classification and segmentation, used for training and evaluating foundational models in geophysics. The datasets are organized in a structured format, making it easy to load, preprocess, and utilize them for training machine learning models.
 
@@ -24,9 +24,6 @@ seismic-datasets/
 │   │   │   └── data
 │   │   │       ├── test_once
 │   │   │       └── train
-│   │   ├── seismicSuperResolutionData
-│   │   │   ├── nx2
-│   │   │   └── sx
 │   │   ├── tgs
 │   │   │   └── train
 │   │   └── thebe
@@ -42,77 +39,90 @@ seismic-datasets/
 │       │   └── thebe
 │       ├── salt
 │       │   └── tgs
-│       ├── seismic_attribute_calculation
-│       │   └── F3
-│       └── super_resolution
-│           └── seismic_super_resolution
+│       └── seismic_attribute_calculation
+│           └── F3
+├── deeprock
+│   ├── adapter
+│   │   └── vit.py
+│   ├── datamodules
+│   │   ├── __init__.py
+│   │   ├── base.py
+│   │   ├── channel_identification.py
+│   │   ├── facies.py
+│   │   ├── faults.py
+│   │   ├── salt.py
+│   │   ├── seismic_attribute_calculation.py
+│   │   ├── subsets.py
+│   │   └── utils.py
+│   ├── prediction_heads
+│   │   ├── __init__.py
+│   │   ├── aspp.py
+│   │   ├── linear.py
+│   │   ├── mlp.py
+│   │   └── setr_pup.py
+│   ├── fewshot.yaml
+│   ├── loss.py
+│   ├── main.py
+│   └── metrics.py
 ├── requirements.txt
-├── tasks
-│   ├── channel_identification
-│   │   └── cigChannel
-│   │       ├── README.md
-│   │       ├── create_dataset.py
-│   │       ├── create_partition_random.sh
-│   │       ├── examples
-│   │       ├── figures
-│   │       ├── plot_dataset.py
-│   │       └── plot_some_samples.sh
-│   ├── facies
-│   │   └── aicrowd_seamai
-│   │       ├── README.md
-│   │       ├── create_dataset.py
-│   │       ├── create_partition_test_first.sh
-│   │       ├── examples
-│   │       ├── figures
-│   │       ├── plot_dataset.py
-│   │       └── plot_some_samples.sh
-│   ├── faults
-│   │   └── thebe
-│   │       ├── README.md
-│   │       ├── create_dataset.py
-│   │       ├── create_partition_predefined.sh
-│   │       ├── plot_dataset.py
-│   │       └── plot_some_samples.sh
-│   ├── salt
-│   │   └── tgs
-│   │       ├── README.md
-│   │       ├── create_dataset.py
-│   │       ├── create_partition_random.sh
-│   │       ├── examples
-│   │       ├── figures
-│   │       ├── plot_dataset.py
-│   │       └── plot_some_samples.sh
-│   ├── seismic_attribute_calculation
-│   │   └── F3
-│   │       ├── README.md
-│   │       ├── create_dataset.py
-│   │       ├── create_partition_test_predefined_val_last.sh
-│   │       ├── examples
-│   │       ├── figures
-│   │       ├── plot_dataset.py
-│   │       └── plot_some_samples.sh
-│   └── super_resolution
-│       └── seismic_super_resolution
-│           ├── README.md
-│           ├── create_dataset.py
-│           ├── create_partition_random.sh
-│           ├── examples
-│           ├── figures
-│           ├── plot_dataset.py
-│           └── plot_some_samples.sh
-└── utils
-    ├── __init__.py
-    └── data.py
+└── tasks
+    ├── channel_identification
+    │   └── cigChannel
+    │       ├── README.md
+    │       ├── create_dataset.py
+    │       ├── create_partition_random.sh
+    │       ├── examples
+    │       ├── figures
+    │       ├── plot_dataset.py
+    │       └── plot_some_samples.sh
+    ├── facies
+    │   └── aicrowd_seamai
+    │       ├── README.md
+    │       ├── create_dataset.py
+    │       ├── create_partition_test_first.sh
+    │       ├── examples
+    │       ├── figures
+    │       ├── plot_dataset.py
+    │       └── plot_some_samples.sh
+    ├── faults
+    │   └── thebe
+    │       ├── README.md
+    │       ├── create_dataset.py
+    │       ├── create_partition_predefined.sh
+    │       ├── examples
+    │       ├── figures
+    │       ├── plot_dataset.py
+    │       └── plot_some_samples.sh
+    ├── salt
+    │   └── tgs
+    │       ├── README.md
+    │       ├── create_dataset.py
+    │       ├── create_partition_random.sh
+    │       ├── examples
+    │       ├── figures
+    │       ├── plot_dataset.py
+    │       └── plot_some_samples.sh
+    └── seismic_attribute_calculation
+        └── F3
+            ├── README.md
+            ├── attributes.py
+            ├── create_dataset.py
+            ├── create_partition_test_predefined_val_last.sh
+            ├── examples
+            ├── figures
+            ├── plot_dataset.py
+            └── plot_some_samples.sh
 ```
 
 - `data/original/`: This directory is intended to store the original raw data for each dataset. The original data is not included in this repository, but instructions for downloading and organizing it are provided in the `README.md` files within each dataset folder under `tasks/`.
+- `deeprock/`: This directory contains the Python modules used to load the processed datasets (`datamodules/`), adapt backbone features (`adapter/`), compute losses (`loss.py`) and metrics (`metrics.py`), define prediction heads (`prediction_heads/`), configure few-shot regimes (`fewshot.yaml`), and instantiate task configurations (`main.py`).
 - `tasks/`: This directory contains subdirectories for each task (e.g., `facies`, `faults`, and `salt`), and within each task, there are subdirectories for each dataset (e.g., `aicrowd_seamai`, `thebe`, and `tgs`). Each dataset folder contains scripts for processing the data, creating partitions, plotting samples, and example notebooks for training models.
 
 ### Conventions
 
 - The samples are saved in `.npy` format for easy loading with NumPy.
 
-Each dataset is organized under `tasks/<task_name>/<dataset_name>/`. The `data/tasks` directory contains subdirectories for each task (e.g., `facies`, `faults`, and `salt`). Each task directory contains subdirectories for each dataset related to that task (e.g., `aicrowd_seamai`, `thebe`, and `tgs`).
+Each dataset is organized under `tasks/<task_name>/<dataset_name>/`. The `tasks/` directory contains subdirectories for each task (e.g., `facies`, `faults`, and `salt`). Each task directory contains subdirectories for each dataset related to that task (e.g., `aicrowd_seamai`, `thebe`, and `tgs`).
 Inside each dataset directory, there are scripts and folders for processing the data, including:
 - `README.md`: Instructions for downloading and processing the data.
 - `create_dataset.py`: Script that processes raw data and generates the structured dataset.
@@ -160,6 +170,51 @@ To process a dataset, follow these steps:
    ```
 3. The processed data will be saved in the `processed_data/` folder within the dataset directory, organized by partitioning method (e.g., `partition_method_random/`) and by train/val/test splits.
 
+## Using the `deeprock` Module
+
+The `deeprock` module provides PyTorch Lightning `DataModule`s, losses, metrics, prediction heads, backbone adapters, and task builders (in `deeprock/main.py`) to load the processed datasets from `data/processed/<task>/<dataset>/`.
+
+### Standard Task Instantiation (`build_task`)
+
+You can instantiate `(datamodule, metric, loss)` directly by canonical task name using `build_task` (available task names are listed in `deeprock.main.TASKS`):
+
+```python
+from deeprock.main import build_task
+
+datamodule, metric, loss = build_task(
+    task="facies:aicrowd_seamai",
+    root_dir="data",
+    norm="znorm",
+)
+datamodule.setup()
+
+# Regression example (F3 envelope attribute):
+datamodule, metric, loss = build_task(
+    task="seismic_attribute_computation:F3:envelope",
+    root_dir="data",
+    norm="znorm",
+)
+datamodule.setup()
+```
+
+### Few-Shot Task Instantiation (`fewshot_task`)
+
+To instantiate a task under a few-shot training regime defined in `deeprock/fewshot.yaml` (e.g., `samples=2`, `samples=10`, `perc=1`, `perc=5`, `perc=10`, `perc=50`, `perc=100`), use `fewshot_task`:
+
+```python
+from deeprock.main import fewshot_task
+
+datamodule, metric, loss = fewshot_task(
+    task="binary_channel_identification:cigChannel",
+    root_dir="data",
+    data_size="perc=10",
+    subset_type="random",  # "random", "binary_tree", or "first_n"
+    seed=42,
+    norm="znorm",
+)
+datamodule.setup()
+```
+
 
 ## Tasks and Datasets
 
@@ -170,7 +225,6 @@ To process a dataset, follow these steps:
 | Fault Segmentation | Thebe | `tasks/faults/thebe` | [train_deeplabv3.ipynb](tasks/faults/thebe/examples/train_deeplabv3.ipynb) | ![Thebe sample](tasks/faults/thebe/figures/selected_samples/train_0000_0624_0000.png) |
 | Salt Segmentation | TGS | `tasks/salt/tgs` | [train_deeplabv3.ipynb](tasks/salt/tgs/examples/train_deeplabv3.ipynb) | ![TGS sample](tasks/salt/tgs/figures/selected_samples/train_019afb4b4e.png) |
 | Seismic Attribute Calculation | F3 | `tasks/seismic_attribute_calculation/F3` | [train_deeplabv3.ipynb](tasks/seismic_attribute_calculation/F3/examples/train_deeplabv3.ipynb) | ![F3 sample](tasks/seismic_attribute_calculation/F3/figures/selected_samples/train_000.png) |
-| Super Resolution | TGS | `tasks/super_resolution/seismic_super_resolution` | [train_deeplabv3.ipynb](tasks/super_resolution/seismic_super_resolution/examples/train_deeplabv3.ipynb) | ![Super Resolution sample](tasks/super_resolution/seismic_super_resolution/figures/selected_samples/train_0000.png) |
 
 
 ### Facies Segmentation (Multi-class Segmentation)
@@ -214,20 +268,11 @@ For this study, we use the F3 dataset [6], which consists of a three-dimensional
 The training data is further split into training and validation subsets using a predefined scheme, where the last 10% of seismic sections are reserved for validation. The test set is provided as a separate file. Seismic attributes are computed for the entire training dataset (prior to the split) and for the test dataset, producing attribute volumes with the same dimensions as the original seismic data. Finally, the volumes are sliced along the first spatial dimension to generate two-dimensional sections of size (255 \times 701) pixels. These sections are stored as individual NumPy arrays in a standardized directory structure, without additional preprocessing.
 
 
-### Seismic Super-Resolution (Regression)
-
-Seismic interpretation is often limited by the quality of acquired data, which typically suffers from low spatial resolution and noise contamination due to acquisition and processing constraints. These limitations difficults the identification of fine geological structures such as thin layers and small-scale faults. Traditional approaches to improve resolution, such as high-density acquisition or broadband processing, are costly and computationally demanding. To address these challenges, recent work has proposed deep learning methods capable of performing seismic image super-resolution and denoising simultaneously [8]. In particular, convolutional neural networks (CNNs) can learn to reconstruct high-resolution, clean seismic images directly from low-resolution, noisy inputs, significantly enhancing structural details while preserving geological consistency .
-
-The dataset used for this task follows the methodology proposed by Li et al. [8]. Synthetic datasets are generated to serve as ground truth. Specifically, three-dimensional seismic volumes are simulated by constructing realistic reflectivity models that include geological features such as folding and faulting. These models are convolved with high-frequency wavelets to produce high-resolution seismic volumes, from which two-dimensional slices are extracted as target images. Corresponding low-resolution inputs are created by applying low-frequency wavelets, adding random noise, and downsampling the resulting images. This process yields paired datasets of noisy low-resolution inputs and clean high-resolution targets, enabling supervised learning of the super-resolution mapping.
-
-The dataset is composed of multiple independent 2D seismic images, allowing for a random partitioning strategy. Each sample consists of a low-resolution input of size ($128 \times 128$) pixels and a corresponding high-resolution target of size ($256 \times 256$), reflecting an upsampling factor of 2. The data is randomly split into training, validation, and test sets. This random partitioning is appropriate because the samples are extracted from different regions and volumes, reducing spatial correlation between subsets. After that, images are stored as individual NumPy arrays in a standardized directory structure, without additional preprocessing.
-
-
 ### Channel Identification (Binary Segmentation)
 
 This task focuses on binary semantic segmentation of seismic data, where each pixel is assigned to either a channel or non-channel class. Channel identification requires capturing both local reflector textures and broader depositional geometry, because channels can be laterally continuous, branching, and morphologically complex across the seismic cube.
 
-For this task, we use the CIG Channel dataset [9], which provides 100 3D seismic cubes and corresponding channel labels in `.dat` format. Each cube has dimensions of `(256, 256, 256)` and is labeled with multiple channel classes. However, for our benchmark, we remap all channel labels to a single binary class (channel vs non-channel) to focus on the core segmentation challenge. This dataset was sinthetically generated using a geological process-based model and is designed to mimic real-world channel features while providing clean ground truth labels.
+For this task, we use the CIG Channel dataset [8], which provides 100 3D seismic cubes and corresponding channel labels in `.dat` format. Each cube has dimensions of `(256, 256, 256)` and is labeled with multiple channel classes. However, for our benchmark, we remap all channel labels to a single binary class (channel vs non-channel) to focus on the core segmentation challenge. This dataset was sinthetically generated using a geological process-based model and is designed to mimic real-world channel features while providing clean ground truth labels.
 
 We perform a random train/val/test split at the cube level, resulting in 70 cubes for training, 10 for validation, and 20 for testing. Each cube is then sliced into 2D images along the depth axis, yielding a large number of 2D samples for model training and evaluation. No additional preprocessing is applied, and both seismic data and labels are stored in NumPy format for efficient loading.
 
@@ -244,6 +289,5 @@ for automatic fault recognition from 3d seismic datasets. Computers & Geoscience
 [5] TGS. Tgs salt identification challenge, segment salt deposits beneath the earth’s surface, 2021
 [6] Alaudah, Y., Michałowicz, P., Alfarraj, M. and AlRegib, G., 2019. A machine-learning benchmark for facies classification. Interpretation, 7(3), pp.SE175-SE187.
 [7] Hecker, N., Napoli, O.O., Astudillo, C.A., Navarro, J.P., Souza, A., Miranda, D., Villas, L.A. and Borin, E., 2023, October. Computing seismic attributes with deep-learning models. In 2023 International Symposium on Computer Architecture and High Performance Computing Workshops (SBAC-PADW) (pp. 31-35). IEEE.
-[8] Li, J., Wu, X. and Hu, Z., 2021. Deep learning for simultaneous seismic image super-resolution and denoising. IEEE Transactions on Geoscience and Remote Sensing, 60, pp.1-11.
-[9] Wang, G., Wu, X. and Zhang, W., 2025. cigChannel: a large-scale 3D seismic dataset with labeled paleochannels for advancing deep learning in seismic interpretation. Earth System Science Data, 17(7), pp.3447-3471.
+[8] Wang, G., Wu, X. and Zhang, W., 2025. cigChannel: a large-scale 3D seismic dataset with labeled paleochannels for advancing deep learning in seismic interpretation. Earth System Science Data, 17(7), pp.3447-3471.
 ```
